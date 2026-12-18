@@ -3,6 +3,7 @@
 import { sql } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 import { logger } from "@/lib/logger"
+import { getAdminSession } from "@/lib/admin-auth"
 
 export async function getFeaturedPosts(limit = 3) {
   try {
@@ -59,6 +60,7 @@ export async function getPostById(id: number) {
 
 export async function createPost(title: string, content: string, isFeatured: boolean, imageUrl?: string) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const [post] = await sql`
       INSERT INTO posts (title, content, is_featured, image_url)
       VALUES (${title}, ${content}, ${isFeatured}, ${imageUrl})
@@ -77,6 +79,7 @@ export async function createPost(title: string, content: string, isFeatured: boo
 
 export async function updatePost(id: number, title: string, content: string, isFeatured: boolean, imageUrl?: string) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const [post] = await sql`
       UPDATE posts
       SET title = ${title},
@@ -99,8 +102,9 @@ export async function updatePost(id: number, title: string, content: string, isF
   }
 }
 
-export async function deletePost(id: number) {
+export async function deletePost(id: number): Promise<void> {
   try {
+    if (!await getAdminSession()) return
     await sql`
       DELETE FROM posts
       WHERE id = ${id}
@@ -108,10 +112,7 @@ export async function deletePost(id: number) {
 
     revalidatePath("/admin/posts")
     revalidatePath("/")
-
-    return { success: true }
   } catch (error) {
     console.error(`Failed to delete post with id ${id}:`, error)
-    return { success: false, error: "Failed to delete post" }
   }
 }

@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
         title: subject.title,
         description: description,
         type: "website",
-        url: `https://www.examnova.name.ng/subjects/${subjectId}`,
+        url: `/subjects/${subjectId}`,
         images: subject.image_url
           ? [
               {

@@ -18,10 +18,10 @@ import { updateSubject, getSubjectById } from "@/app/actions/subjects"
 
 const formSchema = z.object({
   title: z.string().min(3, { message: "Title must be at least 3 characters" }),
-  price: z.coerce.number().min(1, { message: "Price must be at least 1" }),
+  price: z.number().min(1, { message: "Price must be at least 1" }),
   content: z.string().min(10, { message: "Content must be at least 10 characters" }),
-  subcategoryId: z.coerce.number().min(1, { message: "Please select a subcategory" }),
-  isFeatured: z.boolean().default(false),
+  subcategoryId: z.number().min(1, { message: "Please select a subcategory" }),
+  isFeatured: z.boolean(),
   imageUrl: z.string().optional(),
 })
 
@@ -30,21 +30,11 @@ export default function EditSubjectPage() {
   const params = useParams()
   const subjectId = Number.parseInt(params.id as string)
 
-  if (isNaN(subjectId)) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <p className="text-red-500 font-semibold mb-4">Invalid subject ID</p>
-          <Button onClick={() => router.push("/admin/subjects")}>Go Back</Button>
-        </div>
-      </div>
-    )
-  }
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingSubject, setIsLoadingSubject] = useState(true)
-  const [subcategories, setSubcategories] = useState<any[]>([])
-  const [subject, setSubject] = useState<any>(null)
+  const [subcategories, setSubcategories] = useState<Array<{ id: number; name: string; category_name: string }>>([])
+  const [subject, setSubject] = useState<{ id: number; title: string; price: number | string; content: string; subcategory_id: number; is_featured: boolean; image_url?: string | null } | null>(null)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -59,6 +49,8 @@ export default function EditSubjectPage() {
   })
 
   useEffect(() => {
+    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return
+
     async function fetchSubcategories() {
       try {
         const response = await fetch("/api/subcategories")
@@ -82,7 +74,15 @@ export default function EditSubjectPage() {
           throw new Error("Subject not found")
         }
 
-        setSubject(data)
+        setSubject({
+          id: Number(data.id),
+          title: String(data.title),
+          price: data.price,
+          content: String(data.content),
+          subcategory_id: Number(data.subcategory_id),
+          is_featured: Boolean(data.is_featured),
+          image_url: typeof data.image_url === "string" ? data.image_url : null,
+        })
 
         // Set form values
         form.reset({
@@ -148,6 +148,17 @@ export default function EditSubjectPage() {
     }
   }
 
+  if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="text-center">
+          <p className="mb-4 font-semibold text-destructive">Invalid subject ID</p>
+          <Button onClick={() => router.push("/admin/subjects")}>Go Back</Button>
+        </div>
+      </div>
+    )
+  }
+
   if (isLoadingSubject) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -205,7 +216,16 @@ export default function EditSubjectPage() {
                   <FormItem>
                     <FormLabel>Price (NGN)</FormLabel>
                     <FormControl>
-                      <Input type="number" min="0" step="0.01" {...field} />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        name={field.name}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        value={field.value}
+                        onChange={(event) => field.onChange(event.target.value === "" ? 0 : Number(event.target.value))}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -218,7 +238,7 @@ export default function EditSubjectPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Subcategory</FormLabel>
-                    <Select onValueChange={(value) => field.onChange(Number(value))} value={field.value ? field.value.toString() : ""}>
+                    <Select onValueChange={(value) => field.onChange(Number(value))} value={String(field.value)}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select a subcategory" />

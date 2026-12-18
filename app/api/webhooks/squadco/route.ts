@@ -1,38 +1,40 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { createPayment } from "@/app/actions/payments"
+import { NextRequest, NextResponse } from "next/server"
+import { fulfillVerifiedSquadPayment } from "@/lib/payment-fulfillment"
+import { verifySquadPayment, verifySquadWebhookSignature } from "@/lib/payment"
 
 export async function POST(request: NextRequest) {
+  const rawBody = await request.text()
+  const signature = request.headers.get("x-squad-encrypted-body")
+
+  if (!verifySquadWebhookSignature(rawBody, signature)) {
+    return NextResponse.json({ success: false }, { status: 401 })
+  }
+
+  let payload: Record<string, unknown>
   try {
-      const body = await request.json()
+    payload = JSON.parse(rawBody)
+  } catch {
+    return NextResponse.json({ success: false }, { status: 400 })
+  }
 
-          if (body.transaction_status !== "success") {
-                return NextResponse.json({ success: false, message: "Payment not successful" })
-                    }
+  const reference = typeof payload.transaction_ref === "string" ? payload.transaction_ref : ""
+  if (!reference || reference.length > 128) {
+    return NextResponse.json({ success: false }, { status: 400 })
+  }
 
-                        const { meta, email, transaction_ref, transaction_amount } = body
+  if (typeof payload.transaction_status === "string" && payload.transaction_status.toLowerCase() !== "success") {
+    return NextResponse.json({ success: true, ignored: true })
+  }
 
-                            if (!meta || !meta.subjectId || !email) {
-                                  return NextResponse.json({ success: false, message: "Invalid metadata" })
-                                      }
+  const verified = await verifySquadPayment(reference)
+  if (!verified.success) {
+    return NextResponse.json({ success: false }, { status: 502 })
+  }
 
-                                          const paymentResult = await createPayment(
-                                                email,
-                                                      meta.subjectId,
-                                                            transaction_amount / 100,
-                                                                  transaction_ref,
-                                                                        meta.fullName || "",
-                                                                            )
+  const result = await fulfillVerifiedSquadPayment(reference, verified.data)
+  if (!result.success) {
+    return NextResponse.json({ success: false }, { status: 409 })
+  }
 
-                                                                                if (!paymentResult.success) {
-                                                                                      return NextResponse.json({ success: false, message: "Failed to create payment record" })
-                                                                                          }
-
-                                                                                              return NextResponse.json({
-                                                                                                    success: true,
-                                                                                                          message: "Payment processed successfully",
-                                                                                                              })
-                                                                                                                } catch (error) {
-                                                                                                                    console.error("Error processing SquadCo webhook:", error)
-                                                                                                                        return NextResponse.json({ success: false, message: "Internal server error" }, { status: 500 })
-                                                                                                                          }
-                                                                                                                          }
+  return NextResponse.json({ success: true })
+}

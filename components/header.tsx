@@ -6,99 +6,58 @@ import { Menu, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
+const examLinks = [
+  { label: "WAEC", href: "/exams/waec" },
+  { label: "NECO", href: "/exams/neco" },
+  { label: "NABTEB", href: "/exams/nabteb" },
+]
+
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-
-  const toggleMenu = () => {
-    setIsMenuOpen(!isMenuOpen)
-  }
+  const closeMenu = () => setIsMenuOpen(false)
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container flex h-16 items-center justify-between">
-        <Link href="/" className="flex items-center space-x-2">
-          <span className="text-xl font-bold text-green-600">ExamNova</span>
+    <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="container flex h-16 items-center justify-between gap-4">
+        <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="ExamNova home">
+          <span className="text-xl font-bold tracking-tight text-primary">ExamNova</span>
         </Link>
-        <nav className="hidden md:flex gap-6">
-          <Link href="/" className="text-sm font-medium transition-colors hover:text-green-600">
-            Home
-          </Link>
-          <Link href="/exams/waec" className="text-sm font-medium transition-colors hover:text-green-600">
-            WAEC
-          </Link>
-          <Link href="/exams/neco" className="text-sm font-medium transition-colors hover:text-green-600">
-            NECO
-          </Link>
-          <Link href="/exams/nabteb" className="text-sm font-medium transition-colors hover:text-green-600">
-            NABTEB
-          </Link>
-          <Link href="/contact" className="text-sm font-medium transition-colors hover:text-green-600">
-            Contact
-          </Link>
+        <nav aria-label="Main navigation" className="hidden items-center gap-6 md:flex">
+          <Link href="/" className="text-sm font-medium text-muted-foreground transition-colors hover:text-primary">Home</Link>
+          {examLinks.map((item) => (
+            <Link key={item.href} href={item.href} className="text-sm font-medium text-muted-foreground transition-colors hover:text-primary">{item.label}</Link>
+          ))}
+          <Link href="/contact" className="text-sm font-medium text-muted-foreground transition-colors hover:text-primary">Contact</Link>
         </nav>
-        <div className="hidden md:flex items-center gap-4">
-          <Link href="/pin">
-            <Button variant="outline" className="border-green-600 text-green-600 hover:bg-green-50">
-              Enter PIN
-            </Button>
-          </Link>
+        <div className="hidden items-center gap-3 md:flex">
+          <Button asChild variant="outline"><Link href="/pin">Enter PIN</Link></Button>
         </div>
-        <button className="flex md:hidden" onClick={toggleMenu} aria-label="Toggle menu">
-          {isMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+        <button
+          type="button"
+          className="inline-flex size-10 items-center justify-center rounded-md text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+          onClick={() => setIsMenuOpen((open) => !open)}
+          aria-expanded={isMenuOpen}
+          aria-controls="mobile-navigation"
+          aria-label={isMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+        >
+          {isMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
         </button>
       </div>
-      {/* Mobile menu */}
-      <div
-        className={cn(
-          "fixed inset-0 top-16 z-50 grid h-[calc(100vh-4rem)] grid-flow-row auto-rows-max overflow-auto p-6 pb-32 shadow-md animate-in md:hidden bg-background",
-          isMenuOpen ? "slide-in-from-top-0" : "hidden",
-        )}
+      <nav
+        id="mobile-navigation"
+        aria-label="Mobile navigation"
+        className={cn("fixed inset-x-0 top-16 z-50 h-[calc(100dvh-4rem)] overflow-auto border-t bg-background p-6 md:hidden", !isMenuOpen && "hidden")}
+        hidden={!isMenuOpen}
       >
-        <div className="flex flex-col space-y-4">
-          <Link
-            href="/"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            Home
-          </Link>
-          <Link
-            href="/exams/waec"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            WAEC
-          </Link>
-          <Link
-            href="/exams/neco"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            NECO
-          </Link>
-          <Link
-            href="/exams/nabteb"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            NABTEB
-          </Link>
-          <Link
-            href="/contact"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            Contact
-          </Link>
-          <Link
-            href="/pin"
-            className="text-lg font-medium transition-colors hover:text-green-600"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            Enter PIN
-          </Link>
+        <div className="flex flex-col gap-5">
+          <Link href="/" className="text-lg font-medium hover:text-primary" onClick={closeMenu}>Home</Link>
+          {examLinks.map((item) => (
+            <Link key={item.href} href={item.href} className="text-lg font-medium hover:text-primary" onClick={closeMenu}>{item.label}</Link>
+          ))}
+          <Link href="/contact" className="text-lg font-medium hover:text-primary" onClick={closeMenu}>Contact</Link>
+          <Button asChild variant="outline" className="mt-2 w-full"><Link href="/pin" onClick={closeMenu}>Enter PIN</Link></Button>
         </div>
-      </div>
+      </nav>
     </header>
   )
 }

@@ -33,7 +33,7 @@ export default function PinEntryForm() {
     try {
       const result = await validatePin(values.pin)
 
-      if (result.success) {
+      if (result.success && result.pin) {
         toast({
           title: "PIN Validated",
           description: "You now have access to the subject content.",

@@ -1,143 +1,123 @@
 "use server"
 
+import { createHash } from "node:crypto"
 import { sql } from "@/lib/db"
-import { logger } from "@/lib/logger"
-import { sendContactReplyEmail } from "@/lib/email"
+import { getAdminSession } from "@/lib/admin-auth"
 
-export async function getRepliesByContactMessageId(contactMessageId: number) {
+type ContactMessageRow = {
+  id: number
+  full_name: string
+  email: string
+  message: string
+  is_replied: boolean
+  created_at: Date | string
+}
+
+type ConversationReply = {
+  id: number
+  contact_message_id: number
+  sender_type: "admin" | "user"
+  sender_email: string
+  sender_name: string | null
+  message: string
+  is_read: boolean
+  created_at: Date | string
+}
+
+async function hasReplyAccess(contactMessageId: number, token: string) {
+  if (!Number.isSafeInteger(contactMessageId) || contactMessageId <= 0 || typeof token !== "string" || token.length > 128) return false
+  const tokenHash = createHash("sha256").update(token).digest("hex")
+  const [access] = await sql`
+    SELECT contact_message_id
+    FROM public.contact_reply_access
+    WHERE contact_message_id = ${contactMessageId}
+      AND token_hash = ${tokenHash}
+      AND expires_at > CURRENT_TIMESTAMP
+      AND revoked_at IS NULL
+    LIMIT 1
+  `
+  return Boolean(access)
+}
+
+export async function getRepliesByContactMessageId(contactMessageId: number, token?: string): Promise<ConversationReply[]> {
+  if (!await getAdminSession() && !(token && await hasReplyAccess(contactMessageId, token))) return []
   try {
-    logger.info(`[CONTACT_REPLIES] Fetching replies for contact message ${contactMessageId}`)
-
-    const replies = await sql`
-      SELECT *
-      FROM contact_message_replies
+    return await sql`
+      SELECT id, contact_message_id, sender_type, sender_email, sender_name, message, is_read, created_at
+      FROM public.contact_message_replies
       WHERE contact_message_id = ${contactMessageId}
       ORDER BY created_at ASC
-    `
-
-    logger.info(`[CONTACT_REPLIES] Retrieved ${replies.length} replies`)
-    return replies
-  } catch (error) {
-    logger.error(
-      `[CONTACT_REPLIES] Failed to fetch replies:`,
-      error instanceof Error ? error.message : String(error),
-    )
+    ` as ConversationReply[]
+  } catch {
     return []
   }
 }
 
-export async function getContactMessageWithReplies(contactMessageId: number) {
+export async function getContactMessageWithReplies(
+  contactMessageId: number,
+  token: string,
+): Promise<(ContactMessageRow & { replies: ConversationReply[] }) | null> {
+  if (!await hasReplyAccess(contactMessageId, token)) return null
   try {
-    logger.info(`[CONTACT_REPLIES] Fetching contact message ${contactMessageId} with all replies`)
-
     const [message] = await sql`
-      SELECT *
-      FROM contact_messages
+      SELECT id, full_name, email, message, is_replied, created_at
+      FROM public.contact_messages
       WHERE id = ${contactMessageId}
-    `
+      LIMIT 1
+    ` as ContactMessageRow[]
+    if (!message) return null
 
-    if (!message) {
-      return null
-    }
-
-    const replies = await sql`
-      SELECT *
-      FROM contact_message_replies
-      WHERE contact_message_id = ${contactMessageId}
-      ORDER BY created_at ASC
-    `
-
-    return {
-      ...message,
-      replies,
-    }
-  } catch (error) {
-    logger.error(
-      `[CONTACT_REPLIES] Failed to fetch contact message with replies:`,
-      error instanceof Error ? error.message : String(error),
-    )
+    const replies = await getRepliesByContactMessageId(contactMessageId, token)
+    return { ...message, replies }
+  } catch {
     return null
   }
 }
 
-export async function addContactReply(
-  contactMessageId: number,
-  senderEmail: string,
-  senderName: string,
-  message: string,
-  senderType: "admin" | "user" = "user",
-) {
+export async function addContactReply(contactMessageId: number, token: string, message: string) {
+  if (!await hasReplyAccess(contactMessageId, token)) {
+    return { success: false, error: "This conversation link is invalid or has expired" }
+  }
+
+  const content = typeof message === "string" ? message.trim() : ""
+  if (content.length < 1 || content.length > 5000) {
+    return { success: false, error: "Reply must be between 1 and 5000 characters" }
+  }
+
   try {
-    logger.info(`[CONTACT_REPLIES] Adding reply from ${senderType} to contact message ${contactMessageId}`)
+    const [contact] = await sql`
+      SELECT full_name, email
+      FROM public.contact_messages
+      WHERE id = ${contactMessageId}
+      LIMIT 1
+    ` as Array<{ full_name: string; email: string }>
+    if (!contact) return { success: false, error: "Conversation not found" }
 
     const [reply] = await sql`
-      INSERT INTO contact_message_replies (
-        contact_message_id,
-        sender_type,
-        sender_email,
-        sender_name,
-        message,
-        created_at
-      )
-      VALUES (
-        ${contactMessageId},
-        ${senderType},
-        ${senderEmail},
-        ${senderName},
-        ${message},
-        CURRENT_TIMESTAMP
-      )
-      RETURNING *
-    `
-
-    logger.info(`[CONTACT_REPLIES] Reply added successfully with ID ${reply.id}`)
-
-    // Get the full conversation for email
-    const conversation = await getContactMessageWithReplies(contactMessageId)
-
-    if (conversation && senderType === "admin") {
-      // Send email to user with conversation history
-      const userReplyUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://www.examnova.name.ng"}/contact/reply/${contactMessageId}`
-
-      await sendContactReplyEmail(
-        conversation.email,
-        conversation.full_name,
-        message,
-        userReplyUrl,
-        conversation.replies || [],
-      )
-
-      // Update is_replied flag
-      await sql`
-        UPDATE contact_messages
-        SET is_replied = true
-        WHERE id = ${contactMessageId}
-      `
-    }
-
+      INSERT INTO public.contact_message_replies
+        (contact_message_id, sender_type, sender_email, sender_name, message, created_at)
+      VALUES
+        (${contactMessageId}, 'user', ${contact.email}, ${contact.full_name}, ${content}, CURRENT_TIMESTAMP)
+      RETURNING id, contact_message_id, sender_type, sender_email, sender_name, message, is_read, created_at
+    ` as ConversationReply[]
     return { success: true, reply }
-  } catch (error) {
-    logger.error(
-      `[CONTACT_REPLIES] Failed to add reply:`,
-      error instanceof Error ? error.message : String(error),
-    )
-    return { success: false, error: "Failed to add reply" }
+  } catch {
+    return { success: false, error: "Failed to send reply" }
   }
 }
 
 export async function markReplyAsRead(replyId: number) {
+  if (!await getAdminSession() || !Number.isSafeInteger(replyId) || replyId <= 0) {
+    return { success: false, error: "Unauthorized" }
+  }
   try {
     await sql`
-      UPDATE contact_message_replies
+      UPDATE public.contact_message_replies
       SET is_read = true
       WHERE id = ${replyId}
     `
     return { success: true }
-  } catch (error) {
-    logger.error(
-      `[CONTACT_REPLIES] Failed to mark reply as read:`,
-      error instanceof Error ? error.message : String(error),
-    )
-    return { success: false }
+  } catch {
+    return { success: false, error: "Unable to update reply" }
   }
 }

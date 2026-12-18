@@ -8,9 +8,11 @@ import { getSubjectById } from "@/app/actions/subjects"
 import { formatNaira } from "@/lib/utils"
 import { notFound } from "next/navigation"
 import PaymentForm from "./payment-form"
+import { getPublicCheckoutFields } from "@/lib/checkout"
 
 // Render on-demand instead of at build time
 export const revalidate = 0
+export const metadata = { robots: { index: false, follow: false } }
 
 export default async function PaymentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -89,7 +91,7 @@ async function PaymentDetail({ subjectId }: { subjectId: number }) {
             <CardDescription>Complete your payment to receive your PIN</CardDescription>
           </CardHeader>
           <CardContent>
-            <PaymentForm subject={subject} />
+            <PaymentForm subject={{ id: Number(subject.id), price: subject.price }} fields={await getPublicCheckoutFields()} />
           </CardContent>
           <CardFooter className="flex flex-col text-sm text-muted-foreground">
             <p>After payment, you will:</p>

@@ -2,7 +2,6 @@ import { Suspense } from "react"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getContactMessageWithReplies } from "@/app/actions/contact-replies"
@@ -15,13 +14,20 @@ export const revalidate = 0
 export const metadata = {
   title: "Reply to Message - ExamNova",
   description: "Continue your conversation with ExamNova support",
+  robots: { index: false, follow: false },
 }
 
-export default async function ContactReplyPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const messageId = Number.parseInt(id)
+export default async function ContactReplyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ token?: string }>
+}) {
+  const [{ id }, { token }] = await Promise.all([params, searchParams])
+  const messageId = Number.parseInt(id, 10)
 
-  if (isNaN(messageId)) {
+  if (!Number.isSafeInteger(messageId) || !token || token.length > 128) {
     notFound()
   }
 
@@ -29,15 +35,15 @@ export default async function ContactReplyPage({ params }: { params: Promise<{ i
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 py-12">
       <div className="container max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
         <Suspense fallback={<LoadingSkeleton />}>
-          <ConversationThread messageId={messageId} />
+          <ConversationThread messageId={messageId} token={token} />
         </Suspense>
       </div>
     </div>
   )
 }
 
-async function ConversationThread({ messageId }: { messageId: number }) {
-  const conversation = await getContactMessageWithReplies(messageId)
+async function ConversationThread({ messageId, token }: { messageId: number; token: string }) {
+  const conversation = await getContactMessageWithReplies(messageId, token)
 
   if (!conversation) {
     notFound()
@@ -109,7 +115,7 @@ async function ConversationThread({ messageId }: { messageId: number }) {
           <CardDescription>Share your response with our support team</CardDescription>
         </CardHeader>
         <CardContent>
-          <ReplyForm contactMessageId={messageId} userEmail={conversation.email} userName={conversation.full_name} />
+          <ReplyForm contactMessageId={messageId} token={token} userEmail={conversation.email} />
         </CardContent>
       </Card>
 

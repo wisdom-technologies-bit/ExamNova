@@ -19,10 +19,10 @@ import { useEffect } from "react"
 
 const formSchema = z.object({
   title: z.string().min(3, { message: "Title must be at least 3 characters" }),
-  price: z.coerce.number().min(1, { message: "Price must be at least 1" }),
+  price: z.number().min(1, { message: "Price must be at least 1" }),
   content: z.string().min(10, { message: "Content must be at least 10 characters" }),
-  subcategoryId: z.coerce.number().min(1, { message: "Please select a subcategory" }),
-  isFeatured: z.boolean().default(false),
+  subcategoryId: z.number().min(1, { message: "Please select a subcategory" }),
+  isFeatured: z.boolean(),
   imageUrl: z.string().optional(),
 })
 
@@ -30,7 +30,7 @@ export default function AddSubjectPage() {
   const router = useRouter()
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
-  const [subcategories, setSubcategories] = useState<any[]>([])
+  const [subcategories, setSubcategories] = useState<Array<{ id: number; name: string; category_name: string }>>([])
 
   useEffect(() => {
     async function fetchSubcategories() {
@@ -139,7 +139,16 @@ export default function AddSubjectPage() {
                   <FormItem>
                     <FormLabel>Price (NGN)</FormLabel>
                     <FormControl>
-                      <Input type="number" min="0" step="0.01" {...field} />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        name={field.name}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        value={field.value}
+                        onChange={(event) => field.onChange(event.target.value === "" ? 0 : Number(event.target.value))}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -152,7 +161,7 @@ export default function AddSubjectPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Subcategory</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value.toString()}>
+                    <Select onValueChange={(value) => field.onChange(Number(value))} value={String(field.value)}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select a subcategory" />

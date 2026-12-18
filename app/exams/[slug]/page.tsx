@@ -10,9 +10,25 @@ import { getExamCategoryBySlug, getSubcategoriesByCategory } from "@/app/actions
 import { getSubjectsBySubcategory } from "@/app/actions/subjects"
 import { formatNaira } from "@/lib/utils"
 import { notFound } from "next/navigation"
+import type { Metadata } from "next"
 
 // Render on-demand instead of at build time
 export const revalidate = 0
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params
+  const category = await getExamCategoryBySlug(slug)
+  if (!category) return { title: "Exam category not found" }
+
+  const title = `${category.name} exam subjects and bundles`
+  const description = `Browse ${category.name} subjects, compare access options, and choose an activation date with ExamNova.`
+  return {
+    title,
+    description,
+    alternates: { canonical: `/exams/${encodeURIComponent(category.slug)}` },
+    openGraph: { type: "website", title, description, url: `/exams/${encodeURIComponent(category.slug)}` },
+  }
+}
 
 export default async function ExamCategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -31,6 +47,13 @@ export default async function ExamCategoryPage({ params }: { params: Promise<{ s
         </Link>
         <h1 className="text-3xl font-bold">{category.name} Exams</h1>
         <p className="text-muted-foreground mt-2">Browse {category.name} exam subjects and subcategories</p>
+        <div className="mt-5 flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold">Need every subject?</p>
+            <p className="text-sm text-muted-foreground">Purchase all listed subjects together and receive one PIN per subject.</p>
+          </div>
+          <Button asChild className="w-full sm:w-auto"><Link href={`/payment/bundle/${category.id}`}>Get the all-subjects bundle</Link></Button>
+        </div>
       </div>
 
       <Suspense fallback={<SubcategoriesWithSubjectsSkeleton />}>
@@ -57,11 +80,7 @@ async function SubcategoriesWithSubjects({ categoryId }: { categoryId: number })
         <div key={subcategory.id} className="space-y-6">
           <div className="flex items-center justify-between">
             <h2 className="text-2xl font-bold">{subcategory.name}</h2>
-            <Link href={`/subcategory/${subcategory.id}`}>
-              <Button variant="outline" className="text-green-600 border-green-600 hover:bg-green-50">
-                View All
-              </Button>
-            </Link>
+            <Button asChild variant="outline"><Link href={`/subcategory/${subcategory.id}`}>View All</Link></Button>
           </div>
 
           <Suspense fallback={<SubjectsSkeleton />}>
@@ -110,9 +129,7 @@ async function SubjectsBySubcategory({ subcategoryId }: { subcategoryId: number 
             <p className="font-bold text-lg text-green-600">{formatNaira(Number(subject.price))}</p>
           </CardContent>
           <CardFooter>
-            <Link href={`/subjects/${subject.id}`} className="w-full">
-              <Button className="w-full bg-green-600 hover:bg-green-700">Access with PIN</Button>
-            </Link>
+            <Button asChild className="w-full"><Link href={`/subjects/${subject.id}`}>Access with PIN</Link></Button>
           </CardFooter>
         </Card>
       ))}
