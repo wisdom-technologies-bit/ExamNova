@@ -14,7 +14,7 @@ export default function HomeHero() {
             </p>
             <div className="flex flex-col gap-4">
               <h1 className="max-w-2xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
-                Prepare with a plan that fits your exam day.
+                Access WAEC, NECO & NABTEB exam EXPO instantly.
               </h1>
               <p className="max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
                 Choose a subject or bundle every subject for an exam. Pay securely, choose when access begins, and use your PIN when you&apos;re ready.
