@@ -10,6 +10,7 @@ import { trackPostView, getPostViewCount } from "@/app/actions/post-views"
 import { formatDate } from "@/lib/db"
 import { notFound } from "next/navigation"
 import { logger } from "@/lib/logger"
+import { sanitizeRichText } from "@/lib/rich-text"
 
 // Render on-demand instead of at build time
 export const revalidate = 0
@@ -42,7 +43,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
         title: post.title,
         description: description,
         type: "article",
-        url: `https://www.examnova.name.ng/posts/${postId}`,
+        url: `/posts/${postId}`,
         images: post.image_url
           ? [
               {
@@ -135,7 +136,7 @@ async function PostDetail({ postId }: { postId: number }) {
       )}
 
       <div className="prose prose-lg max-w-none prose-img:rounded-lg prose-img:shadow-md prose-a:text-green-600 prose-a:no-underline hover:prose-a:underline prose-h2:text-2xl prose-h3:text-xl prose-h2:mt-8 prose-h2:mb-4 prose-h3:mt-6 prose-h3:mb-3 prose-p:leading-relaxed prose-ul:my-4 prose-ol:my-4">
-        <div dangerouslySetInnerHTML={{ __html: post.content }} />
+        <div dangerouslySetInnerHTML={{ __html: sanitizeRichText(post.content) }} />
       </div>
 
       <footer className="mt-12 pt-8 border-t">

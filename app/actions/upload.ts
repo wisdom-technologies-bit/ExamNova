@@ -1,44 +1,37 @@
 "use server"
 
 import { uploadImage as cloudinaryUpload, deleteImage as cloudinaryDelete } from "@/lib/cloudinary"
-import { logger } from "@/lib/logger"
+import { env } from "@/lib/env"
+import { getAdminSession } from "@/lib/admin-auth"
 
-// app/actions/upload.ts
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
+
+function isValidImageHeader(bytes: Uint8Array, type: string) {
+  if (type === "image/png") return bytes.length > 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte)
+  if (type === "image/jpeg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  if (type === "image/webp") return bytes.length > 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
+  return false
+}
 
 export async function uploadImage(file: File): Promise<string | null> {
-  const formData = new FormData();
-  formData.append("file", file);
+  if (!await getAdminSession() || !file || file.size <= 0 || file.size > MAX_IMAGE_BYTES || !ALLOWED_TYPES.has(file.type)) return null
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.examnova.name.ng"
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (!isValidImageHeader(bytes, file.type)) return null
 
-  const res = await fetch(`${baseUrl}/api/upload`, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!res.ok) {
-    console.error("Upload failed:", res.statusText);
-    return null;
-  }
-
-  const data = await res.json();
-  return data.url as string;
+  const base64 = Buffer.from(bytes).toString("base64")
+  return cloudinaryUpload(`data:${file.type};base64,${base64}`)
 }
 
 export async function deleteImage(url: string): Promise<boolean> {
+  if (!await getAdminSession() || typeof url !== "string") return false
   try {
-    logger.info(`[UPLOAD] Deleting image: ${url}`)
-    const result = await cloudinaryDelete(url)
-
-    if (result) {
-      logger.info(`[UPLOAD] Image deleted successfully: ${url}`)
-    } else {
-      logger.error(`[UPLOAD] Failed to delete image: ${url}`)
-    }
-
-    return result
-  } catch (error) {
-    logger.error(`[UPLOAD] Error in deleteImage server action: ${error instanceof Error ? error.message : error}`)
+    const imageUrl = new URL(url)
+    const expectedPathPrefix = `/${env.CLOUDINARY_CLOUD_NAME}/image/upload/`
+    if (imageUrl.protocol !== "https:" || imageUrl.hostname !== "res.cloudinary.com" || !imageUrl.pathname.includes(expectedPathPrefix)) return false
+    return await cloudinaryDelete(url)
+  } catch {
     return false
   }
 }

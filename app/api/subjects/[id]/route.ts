@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { sql } from "@/lib/db"
 import { checkAdminSession } from "@/app/actions/admin"
 
-export async function GET(request: Request, { params }: { params: { id: string } }) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id: rawId } = await params
   try {
     // Check if the user is authenticated as admin
     const isAdmin = await checkAdminSession()
@@ -10,7 +11,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const id = Number.parseInt(params.id)
+    const id = Number.parseInt(rawId, 10)
 
     if (isNaN(id)) {
       return NextResponse.json({ error: "Invalid subject ID" }, { status: 400 })
@@ -31,7 +32,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     return NextResponse.json(subject)
   } catch (error) {
-    console.error(`Failed to fetch subject with id ${params.id}:`, error)
+    console.error(`Failed to fetch subject with id ${rawId}:`, error)
     return NextResponse.json({ error: "Failed to fetch subject" }, { status: 500 })
   }
 }

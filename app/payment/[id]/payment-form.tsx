@@ -1,223 +1,163 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
-import Script from "next/script"
 
-// Define Squad type
-declare global {
-  interface Window {
-    Squad: any
-  }
+type CheckoutField = {
+  field_key: string
+  label: string
+  field_type: "text" | "email" | "tel" | "select" | "textarea"
+  is_required: boolean
+  options: string[]
+}
+
+type PurchaseDetails = {
+  itemType?: "subject" | "bundle"
+  subject?: { id: number; price: number | string }
+  categoryId?: number
+  fields?: CheckoutField[]
 }
 
 const formSchema = z.object({
-  email: z.string().email({ message: "Please enter a valid email address" }),
-  fullName: z.string().min(3, { message: "Full name must be at least 3 characters" }),
+  email: z.string().trim().email({ message: "Please enter a valid email address" }).max(254),
+  fullName: z.string().trim().min(2, { message: "Enter your full name" }).max(120),
 })
 
-export default function PaymentForm({ subject }: { subject: any }) {
+export default function PaymentForm({
+  itemType = "subject",
+  subject,
+  categoryId,
+  fields = [],
+}: PurchaseDetails) {
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
-  const [scriptLoaded, setScriptLoaded] = useState(false)
-  const [squadPublicKey, setSquadPublicKey] = useState<string>("")
-  const [isConfigLoading, setIsConfigLoading] = useState(true)
-
+  const [activationDate, setActivationDate] = useState("")
+  const [customFields, setCustomFields] = useState<Record<string, string>>({})
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
-      email: "",
-      fullName: "",
-    },
+    defaultValues: { email: "", fullName: "" },
   })
 
-  // Fetch Squad public key from server
-  useEffect(() => {
-    const fetchConfig = async () => {
-      try {
-        const response = await fetch("/api/payment/config")
-        const data = await response.json()
-        setSquadPublicKey(data.publicKey)
-        console.log("Payment config loaded")
-      } catch (error) {
-        console.error("Failed to load payment configuration:", error)
-        toast({
-          variant: "destructive",
-          title: "Configuration Error",
-          description: "Failed to load payment configuration. Please try again later.",
-        })
-      } finally {
-        setIsConfigLoading(false)
-      }
-    }
-
-    fetchConfig()
-  }, [toast])
-
-  // Handle Squad script loading
-  const handleScriptLoad = () => {
-    console.log("Squad script loaded successfully")
-    setScriptLoaded(true)
-  }
-
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    console.log("Payment form submitted:", values)
     setIsLoading(true)
-
     try {
-      if (!window.Squad) {
-        console.error("Squad script not loaded")
-        toast({
-          variant: "destructive",
-          title: "Payment Failed",
-          description: "Payment system not available. Please try again later.",
-        })
-        setIsLoading(false)
-        return
-      }
-
-      if (!squadPublicKey) {
-        console.error("Squad public key not available")
-        toast({
-          variant: "destructive",
-          title: "Payment Failed",
-          description: "Payment configuration is incomplete. Please try again later.",
-        })
-        setIsLoading(false)
-        return
-      }
-
-      console.log("Initiating Squad payment for subject:", subject.id, subject.title)
-      console.log("Payment amount:", Number(subject.price))
-
-      // Create transaction reference
-      const transactionRef = `EXAMNOVA-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-
-      // Initialize Squad payment
-      const squadInstance = new window.Squad({
-        onClose: () => {
-          console.log("Payment widget closed")
-          setIsLoading(false)
-        },
-        onLoad: () => console.log("Payment widget loaded successfully"),
-        onSuccess: async (response: any) => {
-          console.log("Payment successful:", response)
-
-          // Verify payment on server
-          try {
-            const verifyResponse = await fetch(`/api/payment/verify/${response.transaction_ref || transactionRef}`)
-            const verifyData = await verifyResponse.json()
-
-            if (verifyData.success) {
-              // Redirect to success page
-              window.location.href = `/payment/success?reference=${response.transaction_ref || transactionRef}`
-            } else {
-              toast({
-                variant: "destructive",
-                title: "Payment Verification Failed",
-                description: "We couldn't verify your payment. Please contact support.",
-              })
-              setIsLoading(false)
-            }
-          } catch (error) {
-            console.error("Payment verification error:", error)
-            toast({
-              variant: "destructive",
-              title: "Payment Verification Error",
-              description: "An error occurred while verifying your payment.",
-            })
-            setIsLoading(false)
-          }
-        },
-        key: squadPublicKey,
-        email: values.email,
-        amount: Number(subject.price) * 100, // Convert to kobo
-        currency_code: "NGN",
-        transaction_ref: transactionRef,
-        metadata: {
-          subjectId: subject.id,
-          subjectTitle: subject.title,
+      const response = await fetch("/api/payment/initiate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemType,
+          subjectId: subject?.id,
+          categoryId,
+          email: values.email,
           fullName: values.fullName,
-        },
+          activationDate: activationDate || undefined,
+          customFields,
+        }),
       })
-
-      console.log("Setting up Squad payment...")
-      squadInstance.setup()
-      console.log("Opening Squad payment widget...")
-      squadInstance.open()
+      const result = await response.json()
+      if (!response.ok || typeof result.checkout_url !== "string") {
+        throw new Error(result.error || "Payment could not be started")
+      }
+      window.location.assign(result.checkout_url)
     } catch (error) {
-      console.error("Payment initiation error:", error)
       toast({
         variant: "destructive",
-        title: "Payment Failed",
-        description: error instanceof Error ? error.message : "Something went wrong. Please try again.",
+        title: "Payment unavailable",
+        description: error instanceof Error ? error.message : "Please try again later.",
       })
       setIsLoading(false)
     }
   }
 
+  const todayInNigeria = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date())
+
   return (
-    <>
-      <Script
-        src="https://checkout.squadco.com/widget/squad.min.js"
-        onLoad={handleScriptLoad}
-        strategy="afterInteractive"
-      />
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+        <FormField
+          control={form.control}
+          name="fullName"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Full name</FormLabel>
+              <FormControl><Input autoComplete="name" placeholder="Your full name" {...field} /></FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="email"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Email</FormLabel>
+              <FormControl><Input type="email" autoComplete="email" placeholder="you@example.com" {...field} /></FormControl>
+              <FormDescription>Your access PINs will be sent to this email address.</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
 
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-          <FormField
-            control={form.control}
-            name="fullName"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Full Name</FormLabel>
-                <FormControl>
-                  <Input placeholder="John Doe" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="activationDate" className="text-sm font-medium">Access starts (Nigeria time)</label>
+          <Input
+            id="activationDate"
+            type="date"
+            min={todayInNigeria}
+            value={activationDate}
+            onChange={(event) => setActivationDate(event.target.value)}
           />
+          <p className="text-sm text-muted-foreground">Leave blank to activate as soon as payment is verified. Access lasts 24 hours from activation.</p>
+        </div>
 
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email</FormLabel>
-                <FormControl>
-                  <Input type="email" placeholder="john@example.com" {...field} />
-                </FormControl>
-                <FormDescription>Your PIN will be sent to this email address.</FormDescription>
-                <FormMessage />
-              </FormItem>
+        {fields.map((field) => (
+          <div key={field.field_key} className="flex flex-col gap-2">
+            <label htmlFor={field.field_key} className="text-sm font-medium">
+              {field.label}{field.is_required ? " *" : ""}
+            </label>
+            {field.field_type === "textarea" ? (
+              <Textarea
+                id={field.field_key}
+                value={customFields[field.field_key] || ""}
+                required={field.is_required}
+                maxLength={1000}
+                onChange={(event) => setCustomFields((current) => ({ ...current, [field.field_key]: event.target.value }))}
+              />
+            ) : field.field_type === "select" ? (
+              <select
+                id={field.field_key}
+                value={customFields[field.field_key] || ""}
+                required={field.is_required}
+                onChange={(event) => setCustomFields((current) => ({ ...current, [field.field_key]: event.target.value }))}
+                className="h-10 rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="">Choose an option</option>
+                {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            ) : (
+              <Input
+                id={field.field_key}
+                type={field.field_type}
+                value={customFields[field.field_key] || ""}
+                required={field.is_required}
+                maxLength={200}
+                onChange={(event) => setCustomFields((current) => ({ ...current, [field.field_key]: event.target.value }))}
+              />
             )}
-          />
+          </div>
+        ))}
 
-          <Button
-            type="submit"
-            className="w-full bg-green-600 hover:bg-green-700"
-            disabled={isLoading || !scriptLoaded || isConfigLoading}
-          >
-            {isLoading
-              ? "Processing..."
-              : !scriptLoaded || isConfigLoading
-                ? "Loading Payment System..."
-                : `Pay ${new Intl.NumberFormat("en-NG", {
-                    style: "currency",
-                    currency: "NGN",
-                    minimumFractionDigits: 0,
-                  }).format(Number(subject.price))}`}
-          </Button>
-        </form>
-      </Form>
-    </>
+        <Button type="submit" className="w-full" disabled={isLoading}>
+          {isLoading ? "Opening secure checkout…" : "Continue to secure checkout"}
+        </Button>
+      </form>
+    </Form>
   )
 }

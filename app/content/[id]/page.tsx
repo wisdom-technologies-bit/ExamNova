@@ -2,6 +2,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { ArrowLeft, Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { sanitizeRichText } from "@/lib/rich-text"
 
 export default async function ContentPage({
   params,
@@ -108,7 +109,7 @@ export default async function ContentPage({
       )}
 
       <div className="prose prose-lg max-w-none prose-img:rounded-lg prose-img:shadow-md prose-a:text-green-600 prose-a:no-underline hover:prose-a:underline prose-h2:text-2xl prose-h3:text-xl prose-h2:mt-8 prose-h2:mb-4 prose-h3:mt-6 prose-h3:mb-3 prose-p:leading-relaxed prose-ul:my-4 prose-ol:my-4">
-        <div dangerouslySetInnerHTML={{ __html: subject.content }} />
+        <div dangerouslySetInnerHTML={{ __html: sanitizeRichText(subject.content) }} />
       </div>
     </article>
   )

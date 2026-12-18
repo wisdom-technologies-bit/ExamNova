@@ -8,12 +8,12 @@ import { addContactReply } from "@/app/actions/contact-replies"
 
 export default function ReplyForm({
   contactMessageId,
+  token,
   userEmail,
-  userName,
 }: {
   contactMessageId: number
+  token: string
   userEmail: string
-  userName: string
 }) {
   const [message, setMessage] = useState("")
   const [isLoading, setIsLoading] = useState(false)
@@ -34,7 +34,7 @@ export default function ReplyForm({
     setIsLoading(true)
 
     try {
-      const result = await addContactReply(contactMessageId, userEmail, userName, message, "user")
+      const result = await addContactReply(contactMessageId, token, message)
 
       if (result.success) {
         toast({

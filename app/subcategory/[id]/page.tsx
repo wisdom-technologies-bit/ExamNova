@@ -39,7 +39,7 @@ export default async function SubcategoryPage({ params }: { params: Promise<{ id
       <div className="mb-8">
         <Link
           href={`/exams/${subcategory.category_slug}`}
-          className="flex items-center text-green-600 hover:text-green-700 mb-4"
+          className="mb-4 flex items-center text-primary hover:underline"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Back to {subcategory.category_name}
@@ -96,9 +96,7 @@ async function Subjects({ subcategoryId }: { subcategoryId: number }) {
             <p className="font-bold text-lg text-green-600">{formatNaira(Number(subject.price))}</p>
           </CardContent>
           <CardFooter>
-            <Link href={`/subjects/${subject.id}`} className="w-full">
-              <Button className="w-full bg-green-600 hover:bg-green-700">Access with PIN</Button>
-            </Link>
+            <Button asChild className="w-full"><Link href={`/subjects/${subject.id}`}>Access with PIN</Link></Button>
           </CardFooter>
         </Card>
       ))}

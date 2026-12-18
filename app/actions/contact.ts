@@ -1,168 +1,154 @@
 "use server"
 
+import { createHash, randomBytes } from "node:crypto"
 import { sql } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 import { sendEmail, generateContactReplyEmail } from "@/lib/email"
+import { getAdminSession } from "@/lib/admin-auth"
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character] ?? character)
+}
 
 export async function submitContactForm(fullName: string, email: string, message: string) {
+  const name = typeof fullName === "string" ? fullName.trim() : ""
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : ""
+  const content = typeof message === "string" ? message.trim() : ""
+
+  if (name.length < 2 || name.length > 120 || normalizedEmail.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || content.length < 5 || content.length > 5000) {
+    return { success: false, error: "Please check the contact form fields" }
+  }
+
   try {
     const [contactMessage] = await sql`
-      INSERT INTO contact_messages (full_name, email, message)
-      VALUES (${fullName}, ${email}, ${message})
+      INSERT INTO public.contact_messages (full_name, email, message)
+      VALUES (${name}, ${normalizedEmail}, ${content})
       RETURNING id, full_name, email, message, created_at
     `
 
-    // Send notification email to admin
-    await sendEmail({
-      to: "wisdommeremeze@gmail.com", // Admin email
+    const token = randomBytes(32).toString("base64url")
+    const tokenHash = createHash("sha256").update(token).digest("hex")
+    const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+    await sql`
+      INSERT INTO public.contact_reply_access (contact_message_id, token_hash, expires_at)
+      VALUES (${contactMessage.id}, ${tokenHash}, ${expiresAt.toISOString()})
+    `
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.examnova.name.ng"
+    const replyUrl = `${appUrl}/contact/reply/${contactMessage.id}?token=${encodeURIComponent(token)}`
+    const safeName = escapeHtml(name)
+    const safeEmail = escapeHtml(normalizedEmail)
+    const safeMessage = escapeHtml(content).replace(/\r?\n/g, "<br>")
+
+    const emailResult = await sendEmail({
+      to: "wisdommeremeze@gmail.com",
       subject: "New Contact Form Submission",
       htmlContent: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>New Contact Form Submission</h2>
-          <p><strong>Name:</strong> ${fullName}</p>
-          <p><strong>Email:</strong> ${email}</p>
+          <p><strong>Name:</strong> ${safeName}</p>
+          <p><strong>Email:</strong> ${safeEmail}</p>
           <p><strong>Message:</strong></p>
-          <p>${message.replace(/\n/g, "<br>")}</p>
-          <p><a href="${process.env.NEXT_PUBLIC_APP_URL || "https://www.examnova.name.ng"}/admin/contact">View in Admin Dashboard</a></p>
+          <p>${safeMessage}</p>
+          <p><a href="${escapeHtml(replyUrl)}">View in Admin Dashboard</a></p>
         </div>
       `,
     })
 
     revalidatePath("/contact")
-
-    return { success: true, contactMessage }
-  } catch (error) {
-    console.error("Failed to submit contact form:", error)
+    return { success: true, contactMessage, emailSent: emailResult.success }
+  } catch {
     return { success: false, error: "Failed to submit contact form" }
   }
 }
 
 export async function getContactMessages() {
+  if (!await getAdminSession()) return []
   try {
-    const messages = await sql`
+    return await sql`
       SELECT id, full_name, email, message, is_replied, created_at
-      FROM contact_messages
+      FROM public.contact_messages
       ORDER BY created_at DESC
     `
-    return messages
-  } catch (error) {
-    console.error("Failed to fetch contact messages:", error)
+  } catch {
     return []
   }
 }
 
 export async function getContactMessageById(id: number) {
+  if (!await getAdminSession() || !Number.isSafeInteger(id) || id <= 0) return null
   try {
     const [message] = await sql`
       SELECT id, full_name, email, message, is_replied, created_at
-      FROM contact_messages
+      FROM public.contact_messages
       WHERE id = ${id}
     `
     return message
-  } catch (error) {
-    console.error(`Failed to fetch contact message with id ${id}:`, error)
+  } catch {
     return null
   }
 }
 
 export async function replyToContactMessage(contactMessageId: number, subject: string, message: string) {
+  if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
+  const safeSubject = typeof subject === "string" ? subject.trim() : ""
+  const safeMessage = typeof message === "string" ? message.trim() : ""
+  if (!Number.isSafeInteger(contactMessageId) || contactMessageId <= 0 ||
+      safeSubject.length < 1 || safeSubject.length > 200 || safeMessage.length < 1 || safeMessage.length > 5000) {
+    return { success: false, error: "Invalid reply" }
+  }
+
   try {
-    console.log(`[CONTACT] Starting reply to contact message ${contactMessageId} with subject: ${subject}`)
+    const [contactMessage] = await sql`
+      SELECT id, full_name, email, message
+      FROM public.contact_messages
+      WHERE id = ${contactMessageId}
+    `
+    if (!contactMessage) return { success: false, error: "Contact message not found" }
 
-    // Get the contact message
-    const contactMessage = await getContactMessageById(contactMessageId)
+    const [reply] = await sql`
+      INSERT INTO public.admin_replies (contact_message_id, subject, message)
+      VALUES (${contactMessageId}, ${safeSubject}, ${safeMessage})
+      RETURNING id, contact_message_id, subject, message, created_at
+    `
+    await sql`
+      UPDATE public.contact_messages SET is_replied = true WHERE id = ${contactMessageId}
+    `
 
-    if (!contactMessage) {
-      console.error(`[CONTACT] Contact message with ID ${contactMessageId} not found`)
-      return { success: false, error: "Contact message not found" }
-    }
+    const emailResult = await sendEmail({
+      to: contactMessage.email,
+      subject: safeSubject,
+      templateId: 4,
+      params: {
+        name: contactMessage.full_name,
+        subject: safeSubject,
+        replyMessage: safeMessage.replace(/\r?\n/g, "<br>"),
+        originalMessage: String(contactMessage.message).replace(/\r?\n/g, "<br>"),
+        year: String(new Date().getFullYear()),
+      },
+      htmlContent: generateContactReplyEmail(contactMessage.full_name, contactMessage.message, safeSubject, safeMessage),
+    })
 
-    console.log(`[CONTACT] Found contact message from: ${contactMessage.email}`)
-
-    // Format the message for HTML (replace newlines with <br>)
-    const formattedReplyMessage = message.replace(/\n/g, "<br>")
-    const formattedOriginalMessage = contactMessage.message.replace(/\n/g, "<br>")
-
-    // Generate fallback HTML content
-    const htmlContent = generateContactReplyEmail(contactMessage.full_name, contactMessage.message, subject, message)
-
-    // Insert the reply - NO TRANSACTION
-    console.log("[CONTACT] Inserting reply into database")
-    try {
-      const [reply] = await sql`
-        INSERT INTO admin_replies (contact_message_id, subject, message)
-        VALUES (${contactMessageId}, ${subject}, ${message})
-        RETURNING id, contact_message_id, subject, message, created_at
-      `
-      console.log(`[CONTACT] Reply inserted with ID: ${reply.id}`)
-    } catch (error) {
-      console.error(`[CONTACT] Error inserting reply: ${error}`)
-      return { success: false, error: `Failed to insert reply: ${error}` }
-    }
-
-    // Update the contact message as replied - NO TRANSACTION
-    console.log(`[CONTACT] Marking contact message ${contactMessageId} as replied`)
-    try {
-      await sql`
-        UPDATE contact_messages
-        SET is_replied = true
-        WHERE id = ${contactMessageId}
-      `
-      console.log(`[CONTACT] Contact message ${contactMessageId} marked as replied`)
-    } catch (error) {
-      console.error(`[CONTACT] Error updating contact message: ${error}`)
-      // Continue even if this fails
-    }
-
-    // Send the reply email using template ID 4 with fallback HTML
-    console.log("[CONTACT] Preparing to send email with template ID 4")
-    try {
-      const emailResult = await sendEmail({
-        to: contactMessage.email,
-        subject: subject,
-        templateId: 4, // Using template ID 4 for contact replies
-        params: {
-          name: contactMessage.full_name,
-          subject: subject,
-          replyMessage: formattedReplyMessage,
-          originalMessage: formattedOriginalMessage,
-          year: new Date().getFullYear().toString(),
-        },
-        htmlContent: htmlContent, // Fallback HTML content
-      })
-
-      console.log(`[CONTACT] Email sending result: ${JSON.stringify(emailResult)}`)
-
-      if (!emailResult.success) {
-        console.error(`[CONTACT] Failed to send email: ${JSON.stringify(emailResult.error)}`)
-        // Continue even if email sending fails
-      }
-    } catch (error) {
-      console.error(`[CONTACT] Error sending email: ${error}`)
-      // Continue even if email sending fails
-    }
-
-    console.log("[CONTACT] Reply process completed successfully")
     revalidatePath("/admin/contact")
-
-    return { success: true }
-  } catch (error) {
-    console.error(`[CONTACT] Failed to reply to contact message with id ${contactMessageId}:`, error)
-    return { success: false, error: `Failed to reply to contact message: ${error}` }
+    return emailResult.success ? { success: true, reply } : { success: false, error: "Reply saved, but email delivery failed" }
+  } catch {
+    return { success: false, error: "Failed to send reply" }
   }
 }
 
 export async function getRepliesByContactMessageId(contactMessageId: number) {
+  if (!await getAdminSession() || !Number.isSafeInteger(contactMessageId) || contactMessageId <= 0) return []
   try {
-    const replies = await sql`
+    return await sql`
       SELECT id, contact_message_id, subject, message, created_at
-      FROM admin_replies
+      FROM public.admin_replies
       WHERE contact_message_id = ${contactMessageId}
       ORDER BY created_at DESC
     `
-    return replies
-  } catch (error) {
-    console.error(`Failed to fetch replies for contact message with id ${contactMessageId}:`, error)
+  } catch {
     return []
   }
 }

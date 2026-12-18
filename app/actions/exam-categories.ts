@@ -2,6 +2,7 @@
 
 import { sql } from "@/lib/db"
 import { revalidatePath } from "next/cache"
+import { getAdminSession } from "@/lib/admin-auth"
 
 export async function getExamCategories() {
   try {
@@ -48,6 +49,7 @@ export async function getSubcategoriesByCategory(categoryId: number) {
 
 export async function createExamCategory(name: string) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const slug = name.toLowerCase().replace(/\s+/g, "-")
 
     const [category] = await sql`
@@ -68,6 +70,7 @@ export async function createExamCategory(name: string) {
 
 export async function createExamSubcategory(name: string, categoryId: number) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     console.log(`Creating subcategory "${name}" for category ID ${categoryId}`)
 
     if (!name || !name.trim()) {
@@ -113,6 +116,7 @@ export async function createExamSubcategory(name: string, categoryId: number) {
 
 export async function deleteExamCategory(id: number) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     await sql`
       DELETE FROM exam_categories
       WHERE id = ${id}
@@ -130,6 +134,7 @@ export async function deleteExamCategory(id: number) {
 
 export async function deleteExamSubcategory(id: number) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     await sql`
       DELETE FROM exam_subcategories
       WHERE id = ${id}

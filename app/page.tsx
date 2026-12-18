@@ -10,50 +10,15 @@ import { getExamCategories } from "@/app/actions/exam-categories"
 import { getFeaturedSubjects } from "@/app/actions/subjects"
 import { getFeaturedPosts } from "@/app/actions/posts"
 import { formatNaira } from "@/lib/utils"
+import HomeHero from "@/components/home/home-hero"
 
 export default function Home() {
   return (
-    <div className="flex flex-col min-h-screen">
-      {/* Hero Section */}
-      <section className="w-full py-12 md:py-24 lg:py-32 bg-green-50">
-        <div className="container px-4 md:px-6">
-          <div className="grid gap-6 lg:grid-cols-2 lg:gap-12 items-center">
-            <div className="space-y-4">
-              <h1 className="text-3xl font-bold tracking-tighter sm:text-4xl md:text-5xl lg:text-6xl/none">
-                Access WAEC, NECO & NABTEB exam EXPO instantly.
-              </h1>
-              <p className="max-w-[600px] text-muted-foreground md:text-xl">
-                Get instant access to live and future exam content. Pay per subject and receive your PIN immediately.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4">
-                <Link href="#exam-categories">
-                  <Button className="bg-green-600 hover:bg-green-700">
-                    Explore Subjects
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </Link>
-                <Link href="/pin">
-                  <Button variant="outline" className="border-green-600 text-green-600 hover:bg-green-50">
-                    Enter PIN
-                  </Button>
-                </Link>
-              </div>
-            </div>
-            <div className="flex justify-center">
-              <Image
-                src="https://i.ibb.co/Kp8mrkCF/file-000000004cf4620a943d468bf7df484d.png"
-                alt="Exam Nova"
-                width={400}
-                height={400}
-                className="rounded-lg object-cover"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="flex min-h-screen flex-col">
+      <HomeHero />
 
       {/* Exam Categories Section */}
-      <section id="exam-categories" className="w-full py-12 md:py-24 lg:py-32">
+      <section id="exam-categories" className="w-full scroll-mt-20 py-12 md:py-20">
         <div className="container px-4 md:px-6">
           <div className="flex flex-col items-center justify-center space-y-4 text-center">
             <div className="space-y-2">
@@ -70,7 +35,7 @@ export default function Home() {
       </section>
 
       {/* Featured Subjects Section */}
-      <section className="w-full py-12 md:py-24 lg:py-32 bg-green-50">
+      <section className="w-full bg-muted/50 py-12 md:py-20">
         <div className="container px-4 md:px-6">
           <div className="flex flex-col items-center justify-center space-y-4 text-center">
             <div className="space-y-2">
@@ -121,10 +86,10 @@ async function ExamCategories() {
               <p className="text-muted-foreground">Access {category.name} exam expo and prepare effectively.</p>
             </CardContent>
             <CardFooter>
-              <Button variant="ghost" className="w-full text-green-600 hover:text-green-700 hover:bg-green-50">
+              <span className="inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-primary">
                 View Subjects
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
+                <ArrowRight aria-hidden="true" />
+              </span>
             </CardFooter>
           </Card>
         </Link>
@@ -164,9 +129,7 @@ async function FeaturedSubjects() {
             <p className="font-bold text-lg text-green-600">{formatNaira(Number(subject.price))}</p>
           </CardContent>
           <CardFooter>
-            <Link href={`/subjects/${subject.id}`} className="w-full">
-              <Button className="w-full bg-green-600 hover:bg-green-700">Access with PIN</Button>
-            </Link>
+            <Button asChild className="w-full"><Link href={`/subjects/${subject.id}`}>Access with PIN</Link></Button>
           </CardFooter>
         </Card>
       ))}
@@ -199,11 +162,7 @@ async function FeaturedPosts() {
             <p className="text-muted-foreground line-clamp-3">{post.content.replace(/<[^>]*>?/gm, "")}</p>
           </CardContent>
           <CardFooter>
-            <Link href={`/posts/${post.id}`} className="w-full">
-              <Button variant="outline" className="w-full border-green-600 text-green-600 hover:bg-green-50">
-                Read More
-              </Button>
-            </Link>
+            <Button asChild variant="outline" className="w-full"><Link href={`/posts/${post.id}`}>Read More</Link></Button>
           </CardFooter>
         </Card>
       ))}

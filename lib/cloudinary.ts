@@ -1,4 +1,4 @@
-"use server"
+import "server-only"
 
 import { v2 as cloudinary } from "cloudinary"
 import { env } from "@/lib/env"

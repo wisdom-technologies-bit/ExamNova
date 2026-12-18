@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless"
+import { randomInt } from "node:crypto"
 
 // Replace the current SQL client creation with this improved version that includes error handling
 // and better environment variable access
@@ -44,8 +45,7 @@ export function generatePIN(length = 8): string {
   let pin = ""
 
   for (let i = 0; i < length; i++) {
-    const randomIndex = Math.floor(Math.random() * characters.length)
-    pin += characters.charAt(randomIndex)
+    pin += characters.charAt(randomInt(characters.length))
   }
 
   return pin

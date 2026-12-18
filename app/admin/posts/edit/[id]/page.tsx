@@ -18,7 +18,7 @@ import { updatePost, getPostById } from "@/app/actions/posts"
 const formSchema = z.object({
   title: z.string().min(3, { message: "Title must be at least 3 characters" }),
   content: z.string().min(10, { message: "Content must be at least 10 characters" }),
-  isFeatured: z.boolean().default(false),
+  isFeatured: z.boolean(),
   imageUrl: z.string().optional(),
 })
 
@@ -27,20 +27,10 @@ export default function EditPostPage() {
   const params = useParams()
   const postId = Number.parseInt(params.id as string)
 
-  if (isNaN(postId)) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <p className="text-red-500 font-semibold mb-4">Invalid post ID</p>
-          <Button onClick={() => router.push("/admin/posts")}>Go Back</Button>
-        </div>
-      </div>
-    )
-  }
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingPost, setIsLoadingPost] = useState(true)
-  const [post, setPost] = useState<any>(null)
+  const [post, setPost] = useState<{ title: string; content: string; is_featured: boolean; image_url?: string | null } | null>(null)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -53,6 +43,8 @@ export default function EditPostPage() {
   })
 
   useEffect(() => {
+    if (!Number.isSafeInteger(postId) || postId <= 0) return
+
     async function fetchPost() {
       try {
         const data = await getPostById(postId)
@@ -61,7 +53,12 @@ export default function EditPostPage() {
           throw new Error("Post not found")
         }
 
-        setPost(data)
+        setPost({
+          title: String(data.title),
+          content: String(data.content),
+          is_featured: Boolean(data.is_featured),
+          image_url: typeof data.image_url === "string" ? data.image_url : null,
+        })
 
         // Set form values
         form.reset({
@@ -120,6 +117,17 @@ export default function EditPostPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  if (!Number.isSafeInteger(postId) || postId <= 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="text-center">
+          <p className="mb-4 font-semibold text-destructive">Invalid post ID</p>
+          <Button onClick={() => router.push("/admin/posts")}>Go Back</Button>
+        </div>
+      </div>
+    )
   }
 
   if (isLoadingPost) {

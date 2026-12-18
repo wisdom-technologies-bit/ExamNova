@@ -4,6 +4,7 @@ import { sql } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 import { generatePIN, getExpirationDate } from "@/lib/db"
 import { logger } from "@/lib/logger"
+import { getAdminSession } from "@/lib/admin-auth"
 
 export async function getFeaturedSubjects(limit = 6) {
   try {
@@ -96,6 +97,7 @@ export async function createSubject(
   imageUrl?: string,
 ) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const [subject] = await sql`
       INSERT INTO subjects (title, price, content, subcategory_id, is_featured, image_url)
       VALUES (${title}, ${price}, ${content}, ${subcategoryId}, ${isFeatured}, ${imageUrl})
@@ -122,6 +124,7 @@ export async function updateSubject(
   imageUrl?: string,
 ) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const [subject] = await sql`
       UPDATE subjects
       SET title = ${title},
@@ -146,8 +149,9 @@ export async function updateSubject(
   }
 }
 
-export async function deleteSubject(id: number) {
+export async function deleteSubject(id: number): Promise<void> {
   try {
+    if (!await getAdminSession()) return
     await sql`
       DELETE FROM subjects
       WHERE id = ${id}
@@ -155,16 +159,14 @@ export async function deleteSubject(id: number) {
 
     revalidatePath("/admin/subjects")
     revalidatePath("/")
-
-    return { success: true }
   } catch (error) {
     console.error(`Failed to delete subject with id ${id}:`, error)
-    return { success: false, error: "Failed to delete subject" }
   }
 }
 
 export async function createPinForSubject(subjectId: number, userEmail: string) {
   try {
+    if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
     const pin = generatePIN()
     const expiresAt = getExpirationDate()
 
@@ -184,12 +186,14 @@ export async function createPinForSubject(subjectId: number, userEmail: string) 
 export async function validatePin(pinCode: string) {
   try {
     const [pin] = await sql`
-      SELECT p.id, p.pin_code, p.subject_id, p.user_email, p.is_used, p.expires_at,
+      SELECT p.id, p.pin_code, p.subject_id, p.user_email, p.is_used, p.starts_at, p.expires_at,
              s.title as subject_title, s.content as subject_content, s.image_url
       FROM pins p
       JOIN subjects s ON p.subject_id = s.id
       WHERE p.pin_code = ${pinCode}
+        AND p.starts_at <= CURRENT_TIMESTAMP
         AND p.expires_at > CURRENT_TIMESTAMP
+        AND p.is_used = false
     `
 
     if (!pin) {
