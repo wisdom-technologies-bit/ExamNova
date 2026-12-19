@@ -71,7 +71,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid purchase type" }, { status: 400 })
     }
     const itemType = body?.itemType === "bundle" ? "bundle" : "subject"
-    const subjectId = Number(body?.subjectId)
+    const rawSubjectId = Number(body?.subjectId)
+    const subjectId = Number.isSafeInteger(rawSubjectId) ? rawSubjectId : 0
     const rawCategoryId = Number(body?.categoryId)
     const categoryId = Number.isSafeInteger(rawCategoryId) ? rawCategoryId : 0
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
@@ -148,7 +149,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Payment service is not configured" }, { status: 503 })
     }
 
-    const orderReference = `EXAMNOVA-${randomUUID()}`
+    const orderReference = `EXAMNOVA${randomUUID().replaceAll("-", "")}`
     await sql`
       WITH new_order AS (
         INSERT INTO public.exam_orders
