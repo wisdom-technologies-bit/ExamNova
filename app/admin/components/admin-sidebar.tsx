@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useState } from "react"
-import { BarChart, Book, FileText, Home, Mail, Menu, Package, LogOut, Settings, SlidersHorizontal, X, type LucideIcon } from "lucide-react"
+import { BarChart, Book, FileText, Home, Mail, Menu, Package, LogOut, Settings, SlidersHorizontal, X, Tags, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { logoutAdmin } from "@/app/actions/admin"
@@ -62,7 +62,8 @@ export default function AdminSidebar() {
     { label: "Contact Messages", icon: Mail, href: "/admin/contact", active: pathname.startsWith("/admin/contact") },
     { label: "Payments", icon: BarChart, href: "/admin/payments", active: pathname === "/admin/payments" },
     { label: "Security", icon: Settings, href: "/admin/security", active: pathname === "/admin/security" },
-    { label: "Checkout Fields", icon: SlidersHorizontal, href: "/admin/checkout-fields", active: pathname === "/admin/checkout-fields" },
+    { label: "Checkout Fields", icon: SlidersHorizontal, href: "/admin/checkout-fields", active: pathname.startsWith("/admin/checkout-fields") },
+    { label: "Bundle Prices", icon: Tags, href: "/admin/bundle-prices", active: pathname.startsWith("/admin/bundle-prices") },
   ]
 
   return (

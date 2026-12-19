@@ -24,6 +24,7 @@ const formSchema = z.object({
   subcategoryId: z.number().min(1, { message: "Please select a subcategory" }),
   isFeatured: z.boolean(),
   imageUrl: z.string().optional(),
+  examDate: z.string().optional(),
 })
 
 export default function AddSubjectPage() {
@@ -60,6 +61,7 @@ export default function AddSubjectPage() {
       subcategoryId: 0,
       isFeatured: false,
       imageUrl: "",
+      examDate: "",
     },
   })
 
@@ -74,6 +76,7 @@ export default function AddSubjectPage() {
         values.subcategoryId,
         values.isFeatured,
         values.imageUrl || undefined,
+        values.examDate || undefined,
       )
 
       if (result.success) {
@@ -90,7 +93,7 @@ export default function AddSubjectPage() {
           description: result.error || "Something went wrong. Please try again.",
         })
       }
-    } catch (error) {
+    } catch {
       toast({
         variant: "destructive",
         title: "Error",
@@ -175,6 +178,19 @@ export default function AddSubjectPage() {
                         ))}
                       </SelectContent>
                     </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="examDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Exam date (optional)</FormLabel>
+                    <FormControl><Input type="date" {...field} /></FormControl>
+                    <FormDescription>New subjects without a date activate immediately after payment for 24 hours. Dated subjects activate at midnight Nigeria time on the exam date.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

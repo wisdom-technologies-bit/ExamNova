@@ -28,7 +28,7 @@ export async function getFeaturedSubjects(limit = 6) {
 export async function getSubjectsBySubcategory(subcategoryId: number) {
   try {
     const subjects = await sql`
-      SELECT s.id, s.title, s.price, s.is_featured, s.image_url, s.created_at,
+      SELECT s.id, s.title, s.price, s.exam_date, s.uses_exam_activation, s.is_featured, s.image_url, s.created_at,
              sc.name as subcategory_name, c.name as category_name
       FROM subjects s
       JOIN exam_subcategories sc ON s.subcategory_id = sc.id
@@ -67,8 +67,8 @@ export async function getSubjectById(id: number) {
     logger.info(`[SUBJECT] Fetching subject with ID: ${id}`)
     
     const [subject] = await sql`
-      SELECT s.id, s.title, s.price, s.content, s.is_featured, s.image_url, s.created_at,
-             sc.name as subcategory_name, c.name as category_name, c.slug as category_slug
+      SELECT s.id, s.title, s.price, s.content, s.exam_date, s.uses_exam_activation, s.is_featured, s.image_url, s.created_at,
+             sc.category_id, sc.name as subcategory_name, c.name as category_name, c.slug as category_slug
       FROM subjects s
       JOIN exam_subcategories sc ON s.subcategory_id = sc.id
       JOIN exam_categories c ON sc.category_id = c.id
@@ -95,13 +95,22 @@ export async function createSubject(
   subcategoryId: number,
   isFeatured: boolean,
   imageUrl?: string,
+  examDate?: string,
 ) {
   try {
     if (!await getAdminSession()) return { success: false, error: "Unauthorized" }
+    if (examDate) {
+      const parsedExamDate = typeof examDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(examDate)
+        ? new Date(`${examDate}T00:00:00.000Z`)
+        : null
+      if (!parsedExamDate || Number.isNaN(parsedExamDate.getTime()) || parsedExamDate.toISOString().slice(0, 10) !== examDate) {
+        return { success: false, error: "Enter a valid exam date" }
+      }
+    }
     const [subject] = await sql`
-      INSERT INTO subjects (title, price, content, subcategory_id, is_featured, image_url)
-      VALUES (${title}, ${price}, ${content}, ${subcategoryId}, ${isFeatured}, ${imageUrl})
-      RETURNING id, title, price, content, subcategory_id, is_featured, image_url, created_at
+      INSERT INTO subjects (title, price, content, subcategory_id, is_featured, image_url, exam_date, uses_exam_activation)
+      VALUES (${title}, ${price}, ${content}, ${subcategoryId}, ${isFeatured}, ${imageUrl}, ${examDate || null}::date, TRUE)
+      RETURNING id, title, price, content, subcategory_id, is_featured, image_url, exam_date, created_at
     `
 
     revalidatePath("/admin/subjects")
@@ -183,26 +192,56 @@ export async function createPinForSubject(subjectId: number, userEmail: string) 
   }
 }
 
-export async function validatePin(pinCode: string) {
-  try {
-    const [pin] = await sql`
-      SELECT p.id, p.pin_code, p.subject_id, p.user_email, p.is_used, p.starts_at, p.expires_at,
-             s.title as subject_title, s.content as subject_content, s.image_url
-      FROM pins p
-      JOIN subjects s ON p.subject_id = s.id
-      WHERE p.pin_code = ${pinCode}
-        AND p.starts_at <= CURRENT_TIMESTAMP
-        AND p.expires_at > CURRENT_TIMESTAMP
-        AND p.is_used = false
-    `
+type PinValidationResult =
+  | { success: true; bundle: true; subjects: Array<{ subject_id: number; subject_title: string; starts_at: Date | string; expires_at: Date | string }> }
+  | { success: true; bundle: false; pin: { subject_id: number; subject_title: string } }
+  | { success: false; error: string }
 
-    if (!pin) {
-      return { success: false, error: "Invalid or expired PIN" }
+export async function validatePin(pinCode: string): Promise<PinValidationResult> {
+  const code = typeof pinCode === "string" ? pinCode.trim().toUpperCase() : ""
+  if (!/^[A-Z0-9]{6,12}$/.test(code)) {
+    return { success: false, error: "Enter a valid PIN using the letters and numbers shown in your receipt." }
+  }
+
+  try {
+    const rows = await sql`
+      SELECT p.id, p.pin_code, p.bundle_pin_code, p.subject_id, p.is_used, p.starts_at, p.expires_at,
+             (p.starts_at <= CURRENT_TIMESTAMP) AS has_started,
+             (p.expires_at > CURRENT_TIMESTAMP) AS has_time_left,
+             s.title AS subject_title
+      FROM public.pins p
+      JOIN public.subjects s ON p.subject_id = s.id
+      WHERE p.pin_code = ${code} OR p.bundle_pin_code = ${code}
+      ORDER BY s.title ASC
+    ` as Array<{ id: number; pin_code: string; bundle_pin_code: string | null; subject_id: number; is_used: boolean; starts_at: Date | string; expires_at: Date | string; has_started: boolean; has_time_left: boolean; subject_title: string }>
+
+    if (!rows.length) return { success: false, error: "PIN not found. Check the code and try again." }
+
+    const available = rows.filter((row) => !row.is_used && row.has_started && row.has_time_left)
+    const isBundlePin = rows.some((row) => row.bundle_pin_code === code)
+
+    if (isBundlePin) {
+      if (!available.length) {
+        if (rows.every((row) => row.is_used)) return { success: false, error: "This bundle PIN has already been used." }
+        if (rows.some((row) => !row.is_used && !row.has_started)) return { success: false, error: "No subjects in this bundle are active yet. Try again on the activation date shown at checkout." }
+        return { success: false, error: "All subjects for this bundle PIN have expired." }
+      }
+      return {
+        success: true,
+        bundle: true,
+        subjects: available.map(({ subject_id, subject_title, starts_at, expires_at }) => ({ subject_id, subject_title, starts_at, expires_at })),
+      }
     }
 
-    return { success: true, pin }
-  } catch (error) {
-    console.error(`Failed to validate PIN ${pinCode}:`, error)
-    return { success: false, error: "Failed to validate PIN" }
+    const pin = available.find((row) => row.pin_code === code)
+    if (!pin) {
+      const matching = rows.find((row) => row.pin_code === code)!
+      if (matching.is_used) return { success: false, error: "This PIN has already been used." }
+      if (!matching.has_started) return { success: false, error: "This PIN is not active yet. It activates on the exam date set by the administrator." }
+      return { success: false, error: "This PIN has expired. Please purchase a new one." }
+    }
+    return { success: true, bundle: false, pin: { subject_id: pin.subject_id, subject_title: pin.subject_title } }
+  } catch {
+    return { success: false, error: "We could not validate the PIN right now. Please try again." }
   }
 }

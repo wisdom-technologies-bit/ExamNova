@@ -18,6 +18,7 @@ type FulfillmentRow = {
   status: string
   created_at: Date | string
   pin_code: string
+  bundle_pin_code: string | null
   starts_at: Date | string
   expires_at: Date | string
   subject_title: string
@@ -45,7 +46,7 @@ function readTransactionAmount(transaction: SquadTransaction) {
 async function getExistingFulfillment(orderId: string): Promise<FulfillmentRow[]> {
   return await sql`
     SELECT p.id, p.user_email, p.subject_id, p.amount, p.pin_id, p.transaction_reference,
-           p.status, p.created_at, pin.pin_code, pin.starts_at, pin.expires_at,
+           p.status, p.created_at, pin.pin_code, pin.bundle_pin_code, pin.starts_at, pin.expires_at,
            subject.title AS subject_title
     FROM public.payments p
     JOIN public.pins pin ON pin.id = p.pin_id
@@ -137,12 +138,19 @@ export async function fulfillVerifiedSquadPayment(reference: string, transaction
       pin_code: generateSecurePin(),
     }))
     const pinSeedJson = JSON.stringify(pinSeeds)
+    const bundlePinCode = order.item_type === "bundle" ? generateSecurePin(12) : null
     const fulfilled = await sql`
       WITH order_data AS (
         SELECT o.id, o.user_email, o.access_starts_at, o.access_duration_hours,
-               i.subject_id, i.amount_minor
+               i.subject_id, i.amount_minor, subject.exam_date, subject.uses_exam_activation,
+               CASE WHEN subject.uses_exam_activation
+                 THEN COALESCE(subject.exam_date::timestamp AT TIME ZONE 'Africa/Lagos', CURRENT_TIMESTAMP)
+                 ELSE o.access_starts_at
+               END AS pin_starts_at,
+               CASE WHEN subject.uses_exam_activation THEN 24 ELSE o.access_duration_hours END AS pin_duration_hours
         FROM public.exam_orders o
         JOIN public.exam_order_items i ON i.order_id = o.id
+        JOIN public.subjects subject ON subject.id = i.subject_id
         WHERE o.id = ${order.id}
       ), pin_data AS (
         SELECT od.*, seeds.pin_code
@@ -150,11 +158,11 @@ export async function fulfillVerifiedSquadPayment(reference: string, transaction
         JOIN jsonb_to_recordset(${pinSeedJson}::jsonb) AS seeds(subject_id INTEGER, pin_code TEXT)
           ON seeds.subject_id = od.subject_id
       ), new_pins AS (
-        INSERT INTO public.pins (pin_code, subject_id, user_email, starts_at, expires_at, order_id)
-        SELECT pin_code, subject_id, user_email, access_starts_at,
-               access_starts_at + make_interval(hours => access_duration_hours), id
+        INSERT INTO public.pins (pin_code, bundle_pin_code, subject_id, user_email, starts_at, expires_at, order_id)
+        SELECT pin_code, ${bundlePinCode}, subject_id, user_email, pin_starts_at,
+               pin_starts_at + make_interval(hours => pin_duration_hours), id
         FROM pin_data
-        RETURNING id, pin_code, subject_id, user_email, starts_at, expires_at
+        RETURNING id, pin_code, bundle_pin_code, subject_id, user_email, starts_at, expires_at
       ), new_payments AS (
         INSERT INTO public.payments
           (user_email, subject_id, amount, pin_id, transaction_reference, status, order_id)
@@ -181,7 +189,7 @@ export async function fulfillVerifiedSquadPayment(reference: string, transaction
         RETURNING order_id
       )
       SELECT pay.id, pay.user_email, pay.subject_id, pay.amount, pay.pin_id,
-             pay.transaction_reference, pay.status, pay.created_at, pin.pin_code,
+             pay.transaction_reference, pay.status, pay.created_at, pin.pin_code, pin.bundle_pin_code,
              pin.starts_at, pin.expires_at, subject.title AS subject_title
       FROM new_payments pay
       JOIN new_pins pin ON pin.id = pay.pin_id
@@ -200,10 +208,13 @@ export async function fulfillVerifiedSquadPayment(reference: string, transaction
     }).join("")
 
     try {
+      const bundleInstructions = bundlePinCode
+        ? `<p>Your shared bundle PIN is <strong>${bundlePinCode}</strong>. Enter it on the PIN page to choose from subjects that are currently active. You can also use each individual PIN below.</p>`
+        : ""
       await sendEmail({
         to: order.user_email,
         subject: "Your ExamNova access PINs",
-        htmlContent: `<p>Hello ${escapeHtml(name)},</p><p>Your verified order is ready. Use each PIN for its subject:</p><ul>${pinRows}</ul><p>Order total: ${amount}</p>`,
+        htmlContent: `<p>Hello ${escapeHtml(name)},</p><p>Your verified order is ready.</p>${bundleInstructions}<p>Use each individual PIN for its subject:</p><ul>${pinRows}</ul><p>Order total: ${amount}</p>`,
       })
     } catch {
       // The confirmed purchase remains available on the private return page if email delivery fails.

@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       },
       keywords: [subject.title, subject.category_name, subject.subcategory_name, "exam", "study"],
     }
-  } catch (error) {
+  } catch {
     return {
       title: "Subject | ExamNova",
     }
@@ -135,6 +135,13 @@ async function SubjectDetail({ subjectId }: { subjectId: number }) {
               This is a preview of the subject content. To access the full content, you need to purchase this subject
               and enter the PIN.
             </p>
+            {subject.uses_exam_activation && (
+              <p className="mt-3 rounded-md bg-muted p-3 text-sm text-foreground">
+                {subject.exam_date
+                  ? `PIN activates on ${new Date(subject.exam_date).toLocaleDateString("en-NG", { dateStyle: "long", timeZone: "Africa/Lagos" })} at 12:00 a.m. Nigeria time, and remains active for 24 hours.`
+                  : "PIN activates immediately after payment is verified and remains active for 24 hours."}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-between p-4 bg-green-50 rounded-md">

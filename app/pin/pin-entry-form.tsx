@@ -12,13 +12,16 @@ import { useToast } from "@/components/ui/use-toast"
 import { validatePin } from "@/app/actions/subjects"
 
 const formSchema = z.object({
-  pin: z.string().min(6, { message: "PIN must be at least 6 characters" }),
+  pin: z.string().regex(/^[A-Z0-9]{6,12}$/, { message: "Enter the letters and numbers from your PIN" }),
 })
 
 export default function PinEntryForm() {
   const router = useRouter()
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
+  const [activeBundleSubjects, setActiveBundleSubjects] = useState<Array<{ subject_id: number; subject_title: string; starts_at: Date | string; expires_at: Date | string }>>([])
+  const [bundlePin, setBundlePin] = useState("")
+  const [validationError, setValidationError] = useState<string | null>(null)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -29,31 +32,24 @@ export default function PinEntryForm() {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
+    setValidationError(null)
 
     try {
-      const result = await validatePin(values.pin)
+      const normalizedPin = values.pin.trim().toUpperCase()
+      const result = await validatePin(normalizedPin)
 
-      if (result.success && result.pin) {
-        toast({
-          title: "PIN Validated",
-          description: "You now have access to the subject content.",
-        })
-
-        // Redirect to content page
-        router.push(`/content/${result.pin.subject_id}?pin=${values.pin}`)
+      if (result.success && result.bundle) {
+        setBundlePin(normalizedPin)
+        setActiveBundleSubjects(result.subjects)
+        toast({ title: "Bundle PIN validated", description: "Choose one of the subjects that is currently active." })
+      } else if (result.success && !result.bundle) {
+        toast({ title: "PIN validated", description: "Your subject is active." })
+        router.push(`/content/${result.pin.subject_id}?pin=${encodeURIComponent(normalizedPin)}`)
       } else {
-        toast({
-          variant: "destructive",
-          title: "Invalid PIN",
-          description: result.error || "Please double-check and try again.",
-        })
+        setValidationError(result.error || "PIN not valid. Check the code and try again.")
       }
-    } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Something went wrong. Please try again.",
-      })
+    } catch {
+      setValidationError("We could not validate the PIN right now. Please try again.")
     } finally {
       setIsLoading(false)
     }
@@ -72,8 +68,17 @@ export default function PinEntryForm() {
                 <Input
                   placeholder="Enter your PIN"
                   {...field}
+                  value={field.value}
+                  onChange={(event) => {
+                    field.onChange(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12))
+                    setActiveBundleSubjects([])
+                    setBundlePin("")
+                    setValidationError(null)
+                  }}
                   className="text-center tracking-wider text-lg"
                   autoComplete="off"
+                  maxLength={12}
+                  aria-label="Access PIN"
                 />
               </FormControl>
               <FormMessage />
@@ -81,9 +86,26 @@ export default function PinEntryForm() {
           )}
         />
 
+        {validationError && (
+          <p role="alert" aria-live="polite" className="text-sm text-destructive">
+            {validationError}
+          </p>
+        )}
+
         <Button type="submit" className="w-full bg-green-600 hover:bg-green-700" disabled={isLoading}>
           {isLoading ? "Validating..." : "Access Content"}
         </Button>
+        {activeBundleSubjects.length > 0 && (
+          <section aria-labelledby="active-bundle-subjects" className="flex flex-col gap-3">
+            <h2 id="active-bundle-subjects" className="font-semibold">Choose an active subject</h2>
+            {activeBundleSubjects.map((subject) => (
+              <Button key={subject.subject_id} type="button" variant="outline" className="justify-between" onClick={() => router.push(`/content/${subject.subject_id}?pin=${encodeURIComponent(bundlePin)}`)}>
+                <span>{subject.subject_title}</span>
+                <span className="text-xs text-muted-foreground">Available now</span>
+              </Button>
+            ))}
+          </section>
+        )}
       </form>
     </Form>
   )

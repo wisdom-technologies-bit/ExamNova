@@ -12,12 +12,15 @@ type CheckoutField = {
   id: string
   field_key: string
   label: string
-  field_type: "text" | "email" | "tel" | "select" | "textarea"
+  field_type: "text" | "email" | "tel" | "number" | "select" | "textarea"
   is_required: boolean
   options: string[]
   is_active: boolean
   sort_order: number
+  category_id: number | null
 }
+
+type Category = { id: number; name: string }
 
 const blankField = {
   id: "",
@@ -28,9 +31,10 @@ const blankField = {
   isActive: true,
   optionsText: "",
   sortOrder: 0,
+  categoryId: "",
 }
 
-export default function CheckoutFieldManager({ fields }: { fields: CheckoutField[] }) {
+export default function CheckoutFieldManager({ fields, categories }: { fields: CheckoutField[]; categories: Category[] }) {
   const router = useRouter()
   const [draft, setDraft] = useState(blankField)
   const [isSaving, setIsSaving] = useState(false)
@@ -49,6 +53,7 @@ export default function CheckoutFieldManager({ fields }: { fields: CheckoutField
       isActive: draft.isActive,
       options: draft.optionsText.split("\n").map((option) => option.trim()).filter(Boolean),
       sortOrder: Number(draft.sortOrder),
+      categoryId: draft.categoryId ? Number(draft.categoryId) : null,
     })
     setStatus(result.success ? "Field saved." : result.error || "Could not save field.")
     if (result.success) {
@@ -68,6 +73,7 @@ export default function CheckoutFieldManager({ fields }: { fields: CheckoutField
       isActive: field.is_active,
       optionsText: field.options.join("\n"),
       sortOrder: field.sort_order,
+      categoryId: field.category_id == null ? "" : String(field.category_id),
     })
     setStatus("")
   }
@@ -103,9 +109,18 @@ export default function CheckoutFieldManager({ fields }: { fields: CheckoutField
                 <option value="text">Short text</option>
                 <option value="email">Email</option>
                 <option value="tel">Phone</option>
+                <option value="number">Numbers only</option>
                 <option value="select">Select list</option>
                 <option value="textarea">Long text</option>
               </select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="fieldCategory" className="text-sm font-medium">Apply to exam category</label>
+              <select id="fieldCategory" value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })} className="h-10 rounded-md border bg-background px-3 text-sm">
+                <option value="">All exam categories</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">Category-specific fields appear only for purchases in the selected exam category.</p>
             </div>
             {draft.fieldType === "select" && (
               <div className="flex flex-col gap-2">
@@ -141,7 +156,7 @@ export default function CheckoutFieldManager({ fields }: { fields: CheckoutField
             <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <p className="font-medium">{field.label}{field.is_required ? " · required" : ""}</p>
-                <p className="text-sm text-muted-foreground">{field.field_key} · {field.field_type} · {field.is_active ? "active" : "hidden"}</p>
+                <p className="text-sm text-muted-foreground">{field.field_key} · {field.field_type} · {categories.find((category) => category.id === field.category_id)?.name ?? "All categories"} · {field.is_active ? "active" : "hidden"}</p>
                 {field.field_type === "select" && <p className="mt-1 text-xs text-muted-foreground">{field.options.join(", ")}</p>}
               </div>
               <div className="flex gap-2">
