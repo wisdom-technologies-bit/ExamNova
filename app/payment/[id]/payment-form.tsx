@@ -1,6 +1,8 @@
 "use client"
 
 import { useState } from "react"
+import Script from "next/script"
+import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -23,6 +25,29 @@ type PurchaseDetails = {
   subject?: { id: number; price: number | string }
   categoryId?: number
   fields?: CheckoutField[]
+  publicKey: string
+}
+
+type SquadModalOptions = {
+  key: string
+  email: string
+  amount: number
+  currency_code: "NGN"
+  transaction_ref: string
+  customer_name: string
+  metadata: { orderReference: string }
+  onLoad: () => void
+  onClose: () => void
+  onSuccess: () => void
+}
+
+declare global {
+  interface Window {
+    squad?: new (options: SquadModalOptions) => {
+      setup: () => void
+      open: () => void
+    }
+  }
 }
 
 const formSchema = z.object({
@@ -35,9 +60,13 @@ export default function PaymentForm({
   subject,
   categoryId,
   fields = [],
+  publicKey,
 }: PurchaseDetails) {
   const { toast } = useToast()
+  const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
+  const [isSquadReady, setIsSquadReady] = useState(false)
+  const [isSquadScriptFailed, setIsSquadScriptFailed] = useState(false)
   const [activationDate, setActivationDate] = useState("")
   const [customFields, setCustomFields] = useState<Record<string, string>>({})
   const form = useForm<z.infer<typeof formSchema>>({
@@ -46,6 +75,15 @@ export default function PaymentForm({
   })
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    if (!publicKey || !isSquadReady || !window.squad) {
+      toast({
+        variant: "destructive",
+        title: "Secure checkout unavailable",
+        description: "The payment form is still loading. Please try again in a moment.",
+      })
+      return
+    }
+
     setIsLoading(true)
     try {
       const response = await fetch("/api/payment/initiate", {
@@ -62,10 +100,29 @@ export default function PaymentForm({
         }),
       })
       const result = await response.json()
-      if (!response.ok || typeof result.checkout_url !== "string") {
+      if (
+        !response.ok ||
+        typeof result.transaction_ref !== "string" ||
+        !Number.isSafeInteger(result.amount_minor) ||
+        result.amount_minor <= 0
+      ) {
         throw new Error(result.error || "Payment could not be started")
       }
-      window.location.assign(result.checkout_url)
+
+      const squadCheckout = new window.squad!({
+        key: publicKey,
+        email: values.email,
+        amount: result.amount_minor,
+        currency_code: "NGN",
+        transaction_ref: result.transaction_ref,
+        customer_name: values.fullName,
+        metadata: { orderReference: result.transaction_ref },
+        onLoad: () => undefined,
+        onClose: () => setIsLoading(false),
+        onSuccess: () => router.push(`/payment/success?reference=${encodeURIComponent(result.transaction_ref)}`),
+      })
+      squadCheckout.setup()
+      squadCheckout.open()
     } catch (error) {
       toast({
         variant: "destructive",
@@ -79,8 +136,15 @@ export default function PaymentForm({
   const todayInNigeria = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date())
 
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+    <>
+      <Script
+        src="https://checkout.squadco.com/widget/squad.min.js"
+        strategy="afterInteractive"
+        onReady={() => setIsSquadReady(true)}
+        onError={() => setIsSquadScriptFailed(true)}
+      />
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
         <FormField
           control={form.control}
           name="fullName"
@@ -154,10 +218,16 @@ export default function PaymentForm({
           </div>
         ))}
 
-        <Button type="submit" className="w-full" disabled={isLoading}>
-          {isLoading ? "Opening secure checkout…" : "Continue to secure checkout"}
+        {!publicKey ? (
+          <p role="alert" className="text-sm text-destructive">Secure checkout is not configured. Please contact support.</p>
+        ) : isSquadScriptFailed ? (
+          <p role="alert" className="text-sm text-destructive">Secure checkout could not load. Please refresh and try again.</p>
+        ) : null}
+        <Button type="submit" className="w-full" disabled={isLoading || !publicKey || !isSquadReady || isSquadScriptFailed}>
+          {isLoading ? "Opening secure checkout…" : !isSquadReady ? "Loading secure checkout…" : "Continue to secure checkout"}
         </Button>
-      </form>
-    </Form>
+        </form>
+      </Form>
+    </>
   )
 }

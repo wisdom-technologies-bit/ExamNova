@@ -133,11 +133,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Order total is outside the supported range" }, { status: 400 })
     }
 
+    const publicKey = process.env.SQUADCO_PUBLIC_KEY || process.env.NEXT_PUBLIC_SQUADCO_PUBLIC_KEY
     const secretKey = process.env.SQUADCO_SECRET_KEY
-    if (!secretKey) return NextResponse.json({ error: "Payment service is not configured" }, { status: 503 })
+    if (!publicKey || !secretKey) {
+      return NextResponse.json({ error: "Payment service is not configured" }, { status: 503 })
+    }
 
     const orderReference = `EXAMNOVA-${randomUUID()}`
-    const [order] = await sql`
+    await sql`
       WITH new_order AS (
         INSERT INTO public.exam_orders
           (order_reference, user_email, full_name, item_type, subject_id, category_id,
@@ -163,43 +166,8 @@ export async function POST(request: NextRequest) {
       LIMIT 1
     `
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.examnova.name.ng"
-    const providerResponse = await fetch("https://api.squadco.com/payment/initiate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secretKey}` },
-      body: JSON.stringify({
-        amount: amountMinor,
-        email,
-        currency: "NGN",
-        initiate_type: "checkout",
-        transaction_ref: orderReference,
-        customer: { name: fullName, email },
-        metadata: { orderReference, itemType, subjectId: itemType === "subject" ? items[0].subject_id : undefined, categoryId: resolvedCategoryId ?? undefined },
-        callback_url: `${appUrl}/api/webhooks/squadco`,
-        return_url: `${appUrl}/payment/success?reference=${encodeURIComponent(orderReference)}`,
-      }),
-      cache: "no-store",
-    })
-
-    if (!providerResponse.ok) {
-      await sql`UPDATE public.exam_orders SET status = 'failed' WHERE id = ${order.id} AND status = 'pending'`
-      return NextResponse.json({ error: "Payment could not be started" }, { status: 502 })
-    }
-
-    const providerData = await providerResponse.json()
-    const checkoutUrl = providerData?.data?.checkout_url
-    let checkoutHost = ""
-    try {
-      checkoutHost = new URL(checkoutUrl).hostname
-    } catch {
-      checkoutHost = ""
-    }
-    if (!checkoutUrl || !(checkoutHost === "squadco.com" || checkoutHost.endsWith(".squadco.com"))) {
-      return NextResponse.json({ error: "Payment provider returned an invalid checkout URL" }, { status: 502 })
-    }
-
     return NextResponse.json(
-      { checkout_url: checkoutUrl, transaction_ref: orderReference },
+      { amount_minor: amountMinor, transaction_ref: orderReference },
       { headers: { "Cache-Control": "no-store" } },
     )
   } catch {

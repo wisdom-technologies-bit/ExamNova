@@ -54,7 +54,12 @@ export default async function ExamBundleCheckoutPage({ params }: { params: Promi
             <CardDescription>Payment is verified by ExamNova before any PINs are issued.</CardDescription>
           </CardHeader>
           <CardContent>
-            <PaymentForm itemType="bundle" categoryId={categoryId} fields={fields} />
+            <PaymentForm
+              itemType="bundle"
+              categoryId={categoryId}
+              fields={fields}
+              publicKey={process.env.SQUADCO_PUBLIC_KEY || process.env.NEXT_PUBLIC_SQUADCO_PUBLIC_KEY || ""}
+            />
           </CardContent>
         </Card>
       </div>
