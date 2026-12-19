@@ -91,7 +91,11 @@ async function PaymentDetail({ subjectId }: { subjectId: number }) {
             <CardDescription>Complete your payment to receive your PIN</CardDescription>
           </CardHeader>
           <CardContent>
-            <PaymentForm subject={{ id: Number(subject.id), price: subject.price }} fields={await getPublicCheckoutFields()} />
+            <PaymentForm
+              subject={{ id: Number(subject.id), price: subject.price }}
+              fields={await getPublicCheckoutFields()}
+              publicKey={process.env.SQUADCO_PUBLIC_KEY || process.env.NEXT_PUBLIC_SQUADCO_PUBLIC_KEY || ""}
+            />
           </CardContent>
           <CardFooter className="flex flex-col text-sm text-muted-foreground">
             <p>After payment, you will:</p>
