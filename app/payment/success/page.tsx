@@ -31,11 +31,13 @@ export default async function PaymentSuccessPage({
     subject_id: number
     subject_title: string
     pin_code: string
+    bundle_pin_code: string | null
     starts_at: Date | string
     expires_at: Date | string
     amount: number | string
   }>
   const total = pins.reduce((sum, pin) => sum + Number(pin.amount), 0)
+  const bundlePinCode = pins.find((pin) => pin.bundle_pin_code)?.bundle_pin_code
   const startsAt = (value: Date | string) => new Date(value).toLocaleString("en-NG", {
     dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos",
   })
@@ -49,8 +51,15 @@ export default async function PaymentSuccessPage({
           <CardDescription>Your payment has been verified and your access PINs are ready.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
+          {bundlePinCode && (
+            <div className="rounded-md border bg-muted/50 p-4">
+              <h2 className="font-semibold">Shared bundle PIN</h2>
+              <code className="mt-2 inline-block rounded bg-background px-3 py-2 text-lg font-bold tracking-widest">{bundlePinCode}</code>
+              <p className="mt-2 text-sm text-muted-foreground">Enter this PIN on the PIN page to choose a subject that is currently active. Subjects outside their activation window will not appear yet.</p>
+            </div>
+          )}
           <div className="rounded-md border bg-muted/50 p-4">
-            <h2 className="font-semibold">Your subject PINs</h2>
+            <h2 className="font-semibold">Your individual subject PINs</h2>
             <ul className="mt-3 flex flex-col gap-3">
               {pins.map((pin: { subject_id: number; subject_title: string; pin_code: string; starts_at: Date | string; expires_at: Date | string }) => (
                 <li key={pin.subject_id} className="flex flex-col gap-1 border-b pb-3 last:border-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">

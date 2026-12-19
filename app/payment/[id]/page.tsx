@@ -93,7 +93,11 @@ async function PaymentDetail({ subjectId }: { subjectId: number }) {
           <CardContent>
             <PaymentForm
               subject={{ id: Number(subject.id), price: subject.price }}
-              fields={await getPublicCheckoutFields()}
+              fields={await getPublicCheckoutFields(Number(subject.category_id))}
+              activationManaged={Boolean(subject.uses_exam_activation)}
+              activationMessage={subject.exam_date
+                ? `Your PIN will activate on ${new Date(subject.exam_date).toLocaleDateString("en-NG", { dateStyle: "long", timeZone: "Africa/Lagos" })} at midnight Nigeria time and expire 24 hours later.`
+                : "Your PIN will activate immediately after payment is verified and expire 24 hours later."}
               publicKey={process.env.SQUADCO_PUBLIC_KEY || process.env.NEXT_PUBLIC_SQUADCO_PUBLIC_KEY || ""}
             />
           </CardContent>

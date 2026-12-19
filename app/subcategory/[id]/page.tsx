@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getSubjectsBySubcategory } from "@/app/actions/subjects"
+import { getExamBundle } from "@/lib/checkout"
 import { formatNaira } from "@/lib/utils"
 import { notFound } from "next/navigation"
 import { sql } from "@/lib/db"
@@ -33,6 +34,7 @@ export default async function SubcategoryPage({ params }: { params: Promise<{ id
   if (!subcategory) {
     notFound()
   }
+  const bundle = await getExamBundle(subcategoryId)
 
   return (
     <div className="container py-10">
@@ -48,6 +50,17 @@ export default async function SubcategoryPage({ params }: { params: Promise<{ id
         <p className="text-muted-foreground mt-2">
           Browse {subcategory.name} subjects under {subcategory.category_name}
         </p>
+        {bundle && (
+          <Card className="mt-6">
+            <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-semibold">{subcategory.name} bundle</h2>
+                <p className="text-sm text-muted-foreground">One fixed price for all subjects in this subcategory: {formatNaira(bundle.total)}</p>
+              </div>
+              <Button asChild><Link href={`/payment/bundle/${subcategoryId}`}>Buy subcategory bundle</Link></Button>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       <Suspense fallback={<SubjectsSkeleton />}>
@@ -94,6 +107,13 @@ async function Subjects({ subcategoryId }: { subcategoryId: number }) {
               </div>
             )}
             <p className="font-bold text-lg text-green-600">{formatNaira(Number(subject.price))}</p>
+            {subject.uses_exam_activation && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {subject.exam_date
+                  ? `PIN activates ${new Date(subject.exam_date).toLocaleDateString("en-NG", { dateStyle: "long", timeZone: "Africa/Lagos" })} at midnight Nigeria time.`
+                  : "PIN activates immediately after verified payment."}
+              </p>
+            )}
           </CardContent>
           <CardFooter>
             <Button asChild className="w-full"><Link href={`/subjects/${subject.id}`}>Access with PIN</Link></Button>

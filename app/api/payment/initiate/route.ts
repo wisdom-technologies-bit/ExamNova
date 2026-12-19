@@ -5,7 +5,7 @@ import { sql } from "@/lib/db"
 type CheckoutField = {
   field_key: string
   label: string
-  field_type: "text" | "email" | "tel" | "select" | "textarea"
+  field_type: "text" | "email" | "tel" | "select" | "textarea" | "number"
   is_required: boolean
   options: string[] | string
 }
@@ -34,10 +34,11 @@ function validateCustomFields(definitions: CheckoutField[], input: unknown) {
     const value = typeof rawValue === "string" ? rawValue.trim() : ""
     if (field.is_required && !value) return null
     if (!value) continue
-    const maxLength = field.field_type === "textarea" ? 1000 : 200
+    const maxLength = field.field_type === "textarea" ? 1000 : field.field_type === "number" ? 15 : 200
     if (value.length > maxLength) return null
     if (field.field_type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return null
     if (field.field_type === "tel" && !/^\+?[0-9 ()-]{7,25}$/.test(value)) return null
+    if (field.field_type === "number" && !/^\d+$/.test(value)) return null
     if (field.field_type === "select" && !normalizeOptions(field.options).includes(value)) return null
     values[field.field_key] = value
   }
@@ -71,7 +72,8 @@ export async function POST(request: NextRequest) {
     }
     const itemType = body?.itemType === "bundle" ? "bundle" : "subject"
     const subjectId = Number(body?.subjectId)
-    const categoryId = Number(body?.categoryId)
+    const rawCategoryId = Number(body?.categoryId)
+    const categoryId = Number.isSafeInteger(rawCategoryId) ? rawCategoryId : 0
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
     const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : ""
     const activationDate = getNigeriaStartDate(body?.activationDate)
@@ -88,7 +90,12 @@ export async function POST(request: NextRequest) {
     const checkoutFields = await sql`
       SELECT field_key, label, field_type, is_required, options
       FROM public.exam_checkout_fields
-      WHERE is_active = TRUE
+      WHERE is_active = TRUE AND (
+        category_id IS NULL OR category_id = CASE
+          WHEN ${itemType} = 'bundle' THEN (SELECT category_id FROM public.exam_subcategories WHERE id = ${categoryId})
+          ELSE (SELECT sc.category_id FROM public.subjects s JOIN public.exam_subcategories sc ON sc.id = s.subcategory_id WHERE s.id = ${subjectId})
+        END
+      )
       ORDER BY sort_order, created_at
     ` as CheckoutField[]
     const customFields = validateCustomFields(checkoutFields, body?.customFields)
@@ -107,25 +114,27 @@ export async function POST(request: NextRequest) {
       }
       items = [{ subject_id: Number(subject.id), amount_minor: amountMinor }]
     } else {
-      const [category] = await sql`
-        SELECT id FROM public.exam_categories WHERE id = ${categoryId} LIMIT 1
-      `
-      if (!category) return NextResponse.json({ error: "This exam is unavailable" }, { status: 404 })
+      const [subcategory] = await sql`
+        SELECT sc.id, sc.category_id, bp.price
+        FROM public.exam_subcategories sc
+        JOIN public.exam_subcategory_bundle_prices bp ON bp.subcategory_id = sc.id
+        WHERE sc.id = ${categoryId} LIMIT 1
+      ` as Array<{ id: number; category_id: number; price: number | string }>
+      if (!subcategory) return NextResponse.json({ error: "This subject bundle is unavailable" }, { status: 404 })
       const subjects = await sql`
-        SELECT s.id, s.price
-        FROM public.subjects s
-        JOIN public.exam_subcategories sc ON sc.id = s.subcategory_id
-        WHERE sc.category_id = ${categoryId}
-        ORDER BY s.id
-      ` as Array<{ id: number; price: number | string }>
-      items = subjects.map((subject: { id: number; price: number | string }) => ({
-        subject_id: Number(subject.id),
-        amount_minor: Math.round(Number(subject.price) * 100),
-      }))
-      if (!items.length || items.some((item) => !Number.isSafeInteger(item.amount_minor) || item.amount_minor <= 0)) {
-        return NextResponse.json({ error: "This exam has no purchasable subjects" }, { status: 404 })
+        SELECT id FROM public.subjects WHERE subcategory_id = ${categoryId} ORDER BY id
+      ` as Array<{ id: number }>
+      const totalMinor = Math.round(Number(subcategory.price) * 100)
+      if (!subjects.length || !Number.isSafeInteger(totalMinor) || totalMinor <= 0) {
+        return NextResponse.json({ error: "This bundle has no purchasable subjects" }, { status: 404 })
       }
-      resolvedCategoryId = Number(category.id)
+      const baseShare = Math.floor(totalMinor / subjects.length)
+      let remainder = totalMinor - baseShare * subjects.length
+      items = subjects.map((subject) => ({
+        subject_id: Number(subject.id),
+        amount_minor: baseShare + (remainder-- > 0 ? 1 : 0),
+      }))
+      resolvedCategoryId = Number(subcategory.category_id)
     }
 
     const amountMinor = items.reduce((sum, item) => sum + item.amount_minor, 0)

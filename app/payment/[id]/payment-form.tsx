@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/use-toast"
 type CheckoutField = {
   field_key: string
   label: string
-  field_type: "text" | "email" | "tel" | "select" | "textarea"
+  field_type: "text" | "email" | "tel" | "number" | "select" | "textarea"
   is_required: boolean
   options: string[]
 }
@@ -25,6 +25,8 @@ type PurchaseDetails = {
   subject?: { id: number; price: number | string }
   categoryId?: number
   fields?: CheckoutField[]
+  activationManaged?: boolean
+  activationMessage?: string
   publicKey: string
 }
 
@@ -60,6 +62,8 @@ export default function PaymentForm({
   subject,
   categoryId,
   fields = [],
+  activationManaged = false,
+  activationMessage,
   publicKey,
 }: PurchaseDetails) {
   const { toast } = useToast()
@@ -169,17 +173,21 @@ export default function PaymentForm({
           )}
         />
 
-        <div className="flex flex-col gap-2">
-          <label htmlFor="activationDate" className="text-sm font-medium">Access starts (Nigeria time)</label>
-          <Input
-            id="activationDate"
-            type="date"
-            min={todayInNigeria}
-            value={activationDate}
-            onChange={(event) => setActivationDate(event.target.value)}
-          />
-          <p className="text-sm text-muted-foreground">Leave blank to activate as soon as payment is verified. Access lasts 24 hours from activation.</p>
-        </div>
+        {activationManaged ? (
+          <p className="rounded-md bg-muted p-3 text-sm text-foreground">{activationMessage || "Activation is scheduled by the administrator."}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <label htmlFor="activationDate" className="text-sm font-medium">Access starts (Nigeria time)</label>
+            <Input
+              id="activationDate"
+              type="date"
+              min={todayInNigeria}
+              value={activationDate}
+              onChange={(event) => setActivationDate(event.target.value)}
+            />
+              <p className="text-sm text-muted-foreground">For older subjects, leave blank to activate as soon as payment is verified. Access lasts 24 hours from activation.</p>
+          </div>
+        )}
 
         {fields.map((field) => (
           <div key={field.field_key} className="flex flex-col gap-2">
@@ -208,11 +216,18 @@ export default function PaymentForm({
             ) : (
               <Input
                 id={field.field_key}
-                type={field.field_type}
+                type={field.field_type === "number" ? "text" : field.field_type}
+                inputMode={field.field_type === "number" ? "numeric" : undefined}
+                pattern={field.field_type === "number" ? "[0-9]*" : undefined}
                 value={customFields[field.field_key] || ""}
                 required={field.is_required}
-                maxLength={200}
-                onChange={(event) => setCustomFields((current) => ({ ...current, [field.field_key]: event.target.value }))}
+                maxLength={field.field_type === "number" ? 15 : 200}
+                onChange={(event) => {
+                  const value = field.field_type === "number"
+                    ? event.target.value.replace(/[^0-9]/g, "").slice(0, 15)
+                    : event.target.value
+                  setCustomFields((current) => ({ ...current, [field.field_key]: value }))
+                }}
               />
             )}
           </div>
